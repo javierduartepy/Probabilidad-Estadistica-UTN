@@ -4,3 +4,6 @@ __pycache__/
 .vscode/
 media/
 db.sqlite3
+
+# Local harness/tooling config
+.atl/
