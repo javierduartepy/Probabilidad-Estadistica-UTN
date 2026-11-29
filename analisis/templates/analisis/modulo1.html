@@ -283,31 +283,141 @@
 </div>
 {% endif %}
 
-<!-- Sección anterior (oculta, se conserva sin cambios) -->
-<div id="seccionAnterior" class="d-none">
-<!-- Roles: cómo se arma la tabla -->
+<!-- Inspección (guía Clase 2): detecta, no corrige -->
+{% if guia %}
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardInspeccion">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Reporte inicial de calidad</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="btnReglas" data-bs-toggle="modal" data-bs-target="#modalReglas">Reglas</button>
+            {% if reglas.id or reglas.rangos or reglas.cruces %}
+            <form method="POST" action="{% url 'eliminar_reglas_modulo1' %}" class="mb-0"
+                  onsubmit="return confirm('¿Eliminar las reglas de inspección? El archivo no se modifica.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm">Eliminar reglas</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        <p class="small text-muted">Revisión de <code>{{ dataset_activo }}</code> completo. Solo detecta problemas: no modifica la base.</p>
+        <table class="table table-sm align-middle mb-0" id="tablaReporte">
+            <thead class="table-light"><tr><th style="width: 40px;">#</th><th>Revisión</th><th>Resultado</th><th style="width: 70px;"></th></tr></thead>
+            <tbody>
+                <tr><td>1</td><td>Dimensión</td><td>{{ guia.filas }} registros × {{ guia.columnas }} variables</td><td></td></tr>
+                <tr><td>2</td><td>Valores faltantes</td>
+                    <td>{% if guia.faltantes %}⚠️ {{ guia.faltantes|length }} variable{{ guia.faltantes|length|pluralize }} con vacíos{% else %}✅ Ninguna variable con vacíos{% endif %}</td>
+                    <td>{% if guia.faltantes %}<button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#insFaltantes">Ver</button>{% endif %}</td></tr>
+                {% if guia.faltantes %}
+                <tr class="collapse" id="insFaltantes"><td></td><td colspan="3">
+                    <table class="table table-sm mb-0"><thead><tr><th>Variable</th><th>Faltantes</th><th>%</th></tr></thead>
+                    <tbody>{% for f in guia.faltantes %}<tr><td><code>{{ f.columna }}</code></td><td>{{ f.nulos }}</td><td>{{ f.pct }} %</td></tr>{% endfor %}</tbody></table>
+                    <p class="small text-muted mb-0 mt-1">Un dato faltante no equivale a cero.</p>
+                </td></tr>
+                {% endif %}
+                <tr><td>3</td><td>Duplicados exactos</td>
+                    <td>{% if guia.duplicados_exactos %}⚠️ {{ guia.duplicados_exactos }}{% else %}✅ 0{% endif %}</td>
+                    <td>{% if guia.duplicados_exactos %}<button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#insDuplicados">Ver</button>{% endif %}</td></tr>
+                {% if guia.duplicados_exactos %}
+                <tr class="collapse" id="insDuplicados"><td></td><td colspan="3">{% include 'analisis/_tabla_detalle.html' with t=guia.duplicados %}</td></tr>
+                {% endif %}
+                <tr><td>4</td><td>IDs repetidos</td>
+                    <td>{% if not guia.ids %}<span class="text-muted">Elegí la columna identificadora en «Reglas».</span>{% elif guia.ids.n %}⚠️ {{ guia.ids.n }} en <code>{{ guia.ids.columna }}</code>{% else %}✅ 0 en <code>{{ guia.ids.columna }}</code>{% endif %}</td>
+                    <td>{% if guia.ids.n %}<button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#insIds">Ver</button>{% endif %}</td></tr>
+                {% if guia.ids.n %}
+                <tr class="collapse" id="insIds"><td></td><td colspan="3">{% include 'analisis/_tabla_detalle.html' with t=guia.ids.tabla %}
+                    <p class="small text-muted mb-0 mt-1">Duplicado exacto ≠ ID repetido: estos registros comparten la clave aunque otras columnas difieran.</p></td></tr>
+                {% endif %}
+                <tr><td>5</td><td>Rangos</td>
+                    <td>{% if not guia.rangos %}<span class="text-muted">Cargá reglas de rango en «Reglas» (ej.: edad entre 18 y 65).</span>{% else %}{% for r in guia.rangos %}<div>{% if r.tabla.total %}⚠️{% else %}✅{% endif %} {{ r.regla }}: {{ r.tabla.total }} fuera de rango <span class="text-muted small">(observado: {{ r.observado_min }} a {{ r.observado_max }})</span></div>{% endfor %}{% endif %}</td>
+                    <td>{% if guia.rangos %}<button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#insRangos">Ver</button>{% endif %}</td></tr>
+                {% if guia.rangos %}
+                <tr class="collapse" id="insRangos"><td></td><td colspan="3">{% for r in guia.rangos %}<p class="small fw-semibold mb-1">{{ r.regla }}</p>{% include 'analisis/_tabla_detalle.html' with t=r.tabla %}{% endfor %}</td></tr>
+                {% endif %}
+                <tr><td>6</td><td>Categorías inconsistentes</td>
+                    <td>{% if guia.categorias %}{% for c in guia.categorias %}<div>⚠️ <code>{{ c.columna }}</code>: Python ve {{ c.distintos }} categorías, conceptualmente son {{ c.conceptuales }}</div>{% endfor %}{% else %}✅ Ninguna{% endif %}</td>
+                    <td>{% if guia.categorias %}<button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#insCategorias">Ver</button>{% endif %}</td></tr>
+                {% if guia.categorias %}
+                <tr class="collapse" id="insCategorias"><td></td><td colspan="3">
+                    <table class="table table-sm mb-0"><thead><tr><th>Variable</th><th>Variantes</th><th>Registros</th></tr></thead>
+                    <tbody>{% for c in guia.categorias %}{% for g in c.grupos %}<tr><td><code>{{ c.columna }}</code></td><td>{% for v in g.variantes %}<code class="me-2">«{{ v }}»</code>{% endfor %}</td><td>{{ g.n }}</td></tr>{% endfor %}{% endfor %}</tbody></table>
+                </td></tr>
+                {% endif %}
+                <tr><td>7</td><td>Validación entre variables</td>
+                    <td>{% if not guia.cruces %}<span class="text-muted">Cargá reglas entre variables en «Reglas» (ej.: antiguedad &lt;= edad - 18).</span>{% else %}{% for r in guia.cruces %}<div>{% if r.tabla.total %}⚠️{% else %}✅{% endif %} {{ r.regla }}: {{ r.tabla.total }} registro{{ r.tabla.total|pluralize }} que no la cumple{{ r.tabla.total|pluralize:"n" }}</div>{% endfor %}{% endif %}</td>
+                    <td>{% if guia.cruces %}<button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#insCruces">Ver</button>{% endif %}</td></tr>
+                {% if guia.cruces %}
+                <tr class="collapse" id="insCruces"><td></td><td colspan="3">{% for r in guia.cruces %}<p class="small fw-semibold mb-1">{{ r.regla }}</p>{% include 'analisis/_tabla_detalle.html' with t=r.tabla %}{% endfor %}</td></tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="modalReglas" tabindex="-1" aria-labelledby="modalReglasTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-lg">
+        <form class="modal-content" method="POST" action="{% url 'reglas_modulo1' %}" id="formReglas">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalReglasTitulo">Reglas de inspección — {{ dataset_activo }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted">Traducí lo que sabés del problema a reglas: conocimiento del dominio → regla → condición lógica → detección.</p>
+                <h6>Identificador</h6>
+                <select class="form-select mb-1" name="id_columna" id="id_columna" aria-label="Columna identificadora">
+                    <option value="">— sin identificador —</option>
+                    {% for c in data.columnas %}<option value="{{ c }}"{% if c == reglas.id %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+                <p class="small text-muted">Columna que identifica cada registro (ej.: <code>id_empleado</code>).</p>
+
+                <h6>Rangos válidos</h6>
+                <div id="filasRango">
+                    {% for r in reglas.rangos %}{% include 'analisis/_regla_rango.html' with r=r columnas=data.columnas %}{% endfor %}
+                    {% include 'analisis/_regla_rango.html' with r=None columnas=data.columnas %}
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm mb-1" data-agregar="filasRango">Agregar regla de rango</button>
+                <p class="small text-muted">Dejá vacío el límite que no uses. Ej.: edad, mínimo 18, máximo 65.</p>
+
+                <h6>Reglas entre variables</h6>
+                <div id="filasCruce">
+                    {% for r in reglas.cruces %}{% include 'analisis/_regla_cruce.html' with r=r columnas=data.columnas %}{% endfor %}
+                    {% include 'analisis/_regla_cruce.html' with r=None columnas=data.columnas %}
+                </div>
+                <button type="button" class="btn btn-outline-secondary btn-sm mb-1" data-agregar="filasCruce">Agregar regla entre variables</button>
+                <p class="small text-muted mb-0">Escribí la condición que <strong>debe cumplirse</strong>. Ej.: <code>antiguedad &lt;= edad + (-18)</code>.</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Guardar reglas</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<!-- Preparación de df_pob (consignas de la Parte 1 del TFI) -->
+<div id="seccionPreparacion">
+{% if not roles_completos %}
+<div class="alert alert-info small">Asigná los seis roles (X, W, G, O, B y U) en «Parametrizar» para preparar
+    <code>df_pob</code>. Si todavía no armaste tu tabla de trabajo, empezá por «Armar tabla».</div>
+{% else %}
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">Roles de las variables</h3>
-    <p class="small text-muted">Elegí qué columna de <code>{{ dataset_activo }}</code> cumple cada rol. Con esta elección se arman la
-        tabla de calidad, la limpieza y <code>df_pob</code>.</p>
+    <h3 class="h5">Opciones de preparación</h3>
+    <p class="small text-muted">Los roles salen de «Roles asignados». Completá las opciones de cada rol y prepará
+        <code>df_pob</code>: se arman la tabla de calidad, la limpieza y la exportación.</p>
     <form method="POST" action="{% url 'modulo1' %}" id="formRoles">
         {% csrf_token %}
         <div class="table-responsive">
             <table class="table table-sm align-middle">
                 <thead><tr><th style="width: 60px;">Rol</th><th>Tipo requerido</th><th style="width: 260px;">Columna</th><th>Opciones del rol</th></tr></thead>
                 <tbody>
-                    {% for r in data.roles_def %}
+                    {% for r in roles_tabla %}
                     <tr>
                         <td><strong>{{ r.rol }}</strong></td>
                         <td class="small">{{ r.tipo }}</td>
-                        <td>
-                            <select class="form-select form-select-sm" name="rol_{{ r.rol }}" id="rol_{{ r.rol }}" required>
-                                <option value="">— elegir columna —</option>
-                                {% for c in data.columnas %}
-                                <option value="{{ c }}" {% if c == r.seleccion %}selected{% endif %}>{{ c }}</option>
-                                {% endfor %}
-                            </select>
-                        </td>
+                        <td><code>{{ r.columna }}</code>
+                            <input type="hidden" id="rol_{{ r.rol }}" value="{{ r.columna }}"></td>
                         <td>
                             {% if r.rol == 'B' %}
                             <select class="form-select form-select-sm" name="b_exito" id="b_exito" multiple size="3" required
@@ -354,11 +464,12 @@
                 <div class="form-text">Ej.: un funcionario, una transacción.</div>
             </div>
             <div class="col-md-2">
-                <button type="submit" class="btn btn-primary btn-sm w-100 mb-4">Armar tabla</button>
+                <button type="submit" class="btn btn-primary btn-sm w-100 mb-4">Preparar df_pob</button>
             </div>
         </div>
     </form>
 </div>
+{% endif %}
 
 {% if data.error %}
 <div class="alert alert-danger">No se pudo preparar <code>df_pob</code>: {{ data.error }}</div>
@@ -380,22 +491,22 @@
                 <td class="small">✅ {{ insp.filas }} filas × {{ insp.columnas }} columnas ({{ insp.lectura.funcion }})</td>
                 <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso1">Ver</button></td></tr>
             <tr><td>2</td><td>Calidad de datos</td>
-                <td class="small">{% if data.calidad %}✅ 6 roles evaluados · {{ insp.duplicados }} duplicados{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td class="small">{% if data.calidad %}✅ 6 roles evaluados · {{ insp.duplicados }} duplicados{% else %}⏳ Pendiente{% endif %}</td>
                 <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso2">Ver</button></td></tr>
             <tr><td>3</td><td>Limpieza</td>
-                <td class="small">{% if data.bitacora %}✅ Códigos → NaN y tipos corregidos{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td class="small">{% if data.bitacora %}✅ Códigos → NaN y tipos corregidos{% elif data.error %}❌ Error{% else %}⏳ Pendiente{% endif %}</td>
                 <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso3">Ver</button></td></tr>
             <tr><td>4</td><td>Función de filtrado <code>preparar(df)</code></td>
-                <td class="small">{% if data.bitacora %}✅ N = {{ data.n_inicial }} → {{ data.n_final }} · {{ data.asserts|length }} asserts{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td class="small">{% if data.bitacora %}✅ N = {{ data.n_inicial }} → {{ data.n_final }} · {{ data.asserts|length }} asserts{% elif data.error %}❌ Error{% else %}⏳ Pendiente{% endif %}</td>
                 <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso4">Ver</button></td></tr>
             <tr><td>5</td><td>Variables derivadas</td>
-                <td class="small">{% if data.bitacora %}✅ <code>w_grupo</code> y <code>o_3</code>{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td class="small">{% if data.bitacora %}✅ <code>w_grupo</code> y <code>o_3</code>{% elif data.error %}❌ Error{% else %}⏳ Pendiente{% endif %}</td>
                 <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso5">Ver</button></td></tr>
             <tr><td>6</td><td>Clasificación de variables</td>
-                <td class="small">{% if data.bitacora %}✅ Tipo estadístico vs. dtype{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td class="small">{% if data.bitacora %}✅ Tipo estadístico vs. dtype{% elif data.error %}❌ Error{% else %}⏳ Pendiente{% endif %}</td>
                 <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso6">Ver</button></td></tr>
             <tr><td>7</td><td>Guardado</td>
-                <td class="small">{% if data.export %}✅ <code>{{ data.export.ruta }}</code>{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td class="small">{% if data.export %}✅ <code>{{ data.export.ruta }}</code>{% elif data.error %}❌ Error{% else %}⏳ Pendiente{% endif %}</td>
                 <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso7">Ver</button></td></tr>
         </tbody>
     </table>
@@ -461,7 +572,7 @@
     <p class="small text-muted mt-2 mb-0">Filas duplicadas exactas en la base original: <strong>{{ insp.duplicados }}</strong>
         → decisión: <strong>{{ data.form.duplicados }}</strong>.</p>
     {% else %}
-    <p class="mb-0 text-muted">Elegí los roles y tocá «Armar tabla».</p>
+    <p class="mb-0 text-muted">Completá las opciones y tocá «Preparar df_pob».</p>
     {% endif %}
 </div>
 </div>
@@ -575,12 +686,12 @@
     <p class="mb-2"><code>df_pob</code> exportada a <code>{{ data.export.ruta }}</code> ({{ data.n_final }} filas).</p>
     <a class="btn btn-outline-primary btn-sm" href="{% url 'descargar_df_pob' data.export.nombre %}">Descargar CSV</a>
     {% else %}
-    <p class="mb-0 text-muted">Todavía no se exportó: elegí los roles y tocá «Armar tabla».</p>
+    <p class="mb-0 text-muted">Todavía no se exportó: completá las opciones y tocá «Preparar df_pob».</p>
     {% endif %}
 </div>
 </div>
 </div>
-<!-- Fin de la sección anterior -->
+<!-- Fin de la preparación -->
 {% endwith %}
 
 {{ data.valores_por_columna|json_script:"valoresColumnas" }}
@@ -643,6 +754,20 @@
     });
 })();
 (function () {
+    // Rules modal: 'Agregar' clones the last (empty) row; Cancelar discards unsaved changes.
+    document.addEventListener('click', (e) => {
+        const boton = e.target.closest('[data-agregar]');
+        if (!boton) return;
+        const cont = document.getElementById(boton.dataset.agregar);
+        const nueva = cont.lastElementChild.cloneNode(true);
+        nueva.querySelectorAll('input').forEach(i => { i.value = ''; });
+        nueva.querySelectorAll('select').forEach(s => { s.selectedIndex = 0; });
+        cont.appendChild(nueva);
+    });
+    const modalReglas = document.getElementById('modalReglas');
+    if (modalReglas) modalReglas.addEventListener('hidden.bs.modal', () => document.getElementById('formReglas').reset());
+})();
+(function () {
     const formTabla = document.getElementById('formArmarTabla');
     if (formTabla) formTabla.addEventListener('submit', (e) => {
         if (!formTabla.querySelector('input[name="columnas"]:checked')) {
@@ -681,6 +806,7 @@
     const selO = document.getElementById('rol_O');
     const listaB = document.getElementById('b_exito');
     const ordenO = document.getElementById('o_orden');
+    if (!listaB || !ordenO) return;  // options form only exists with the six roles assigned
 
     function llenarB(preseleccion) {
         listaB.innerHTML = '';

@@ -1,0 +1,16 @@
+<div class="row g-2 mb-2">
+    <div class="col-12 col-md-6">
+        <select class="form-select form-select-sm" name="rango_col" aria-label="Columna">
+            <option value="">— columna —</option>
+            {% for c in columnas %}<option value="{{ c }}"{% if r and c == r.columna %} selected{% endif %}>{{ c }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="col-6 col-md-3">
+        <input class="form-control form-control-sm" name="rango_min" placeholder="mínimo" aria-label="Mínimo"
+               value="{% if r and r.min is not None %}{{ r.min|floatformat:'-6' }}{% endif %}">
+    </div>
+    <div class="col-6 col-md-3">
+        <input class="form-control form-control-sm" name="rango_max" placeholder="máximo" aria-label="Máximo"
+               value="{% if r and r.max is not None %}{{ r.max|floatformat:'-6' }}{% endif %}">
+    </div>
+</div>

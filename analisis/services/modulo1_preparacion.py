@@ -137,6 +137,142 @@ def procesar_modulo1(df, meta, dataset, config=None, exportar=False):
     return ctx
 
 
+# --- Inspection (Clase 2 guide): rules typed on screen, results never modify the data ---
+
+MAX_FILAS_DETALLE = 20
+
+
+def reglas_vacias():
+    return {'id': '', 'rangos': [], 'cruces': []}
+
+
+def _numero(texto, campo):
+    """Optional number typed by the user (comma or dot as decimal separator)."""
+    texto = (texto or '').strip()
+    if not texto:
+        return None
+    try:
+        return float(texto.replace(',', '.'))
+    except ValueError:
+        raise ValueError(f'«{texto}» no es un número ({campo}).')
+
+
+def _fmt(x):
+    return str(int(x)) if float(x).is_integer() else str(x)
+
+
+def reglas_desde_post(post, columnas):
+    """Rules of the inspection form -> (reglas, errores). Empty rows are ignored."""
+    reglas, errores = reglas_vacias(), []
+
+    def columna(nombre):
+        if nombre not in columnas:
+            errores.append(f'La columna «{nombre}» no existe en el archivo.')
+            return False
+        return True
+
+    id_col = post.get('id_columna', '').strip()
+    if id_col and columna(id_col):
+        reglas['id'] = id_col
+
+    filas = zip(post.getlist('rango_col'), post.getlist('rango_min'), post.getlist('rango_max'))
+    for col, mn, mx in filas:
+        col = col.strip()
+        if not col and not mn.strip() and not mx.strip():
+            continue
+        if not col:
+            errores.append('Elegí la columna de cada regla de rango.')
+            continue
+        try:
+            minimo, maximo = _numero(mn, f'mínimo de {col}'), _numero(mx, f'máximo de {col}')
+        except ValueError as exc:
+            errores.append(str(exc))
+            continue
+        if minimo is None and maximo is None:
+            errores.append(f'La regla de rango de «{col}» necesita al menos un límite.')
+        elif columna(col):
+            reglas['rangos'].append({'columna': col, 'min': minimo, 'max': maximo})
+
+    filas = zip(post.getlist('cruce_a'), post.getlist('cruce_op'), post.getlist('cruce_b'),
+                post.getlist('cruce_ajuste'))
+    for a, op, b, aj in filas:
+        a, b = a.strip(), b.strip()
+        if not a and not b:
+            continue
+        if not a or not b:
+            errores.append('Cada regla entre variables necesita dos columnas.')
+            continue
+        if op not in fn.OPERADORES:
+            errores.append(f'Operador no válido: «{op}».')
+            continue
+        try:
+            ajuste = _numero(aj, f'ajuste de {a} {op} {b}') or 0.0
+        except ValueError as exc:
+            errores.append(str(exc))
+            continue
+        if columna(a) and columna(b):
+            reglas['cruces'].append({'a': a, 'op': op, 'b': b, 'ajuste': ajuste})
+    return reglas, errores
+
+
+def _tabla(sub):
+    """First rows of a result, as plain lists for the template."""
+    vista = sub.head(MAX_FILAS_DETALLE)
+    return {'total': len(sub), 'columnas': [str(c) for c in sub.columns],
+            'filas': vista.astype(object).where(vista.notna(), '').values.tolist()}
+
+
+def texto_rango(regla):
+    col, mn, mx = regla['columna'], regla.get('min'), regla.get('max')
+    if mn is not None and mx is not None:
+        return f'{col} entre {_fmt(mn)} y {_fmt(mx)}'
+    return f'{col} ≥ {_fmt(mn)}' if mn is not None else f'{col} ≤ {_fmt(mx)}'
+
+
+def texto_cruce(regla):
+    aj = regla.get('ajuste') or 0
+    extra = '' if not aj else (f' + {_fmt(aj)}' if aj > 0 else f' - {_fmt(-aj)}')
+    return f"{regla['a']} {regla['op']} {regla['b']}{extra}"
+
+
+def inspeccion_guia(df, reglas=None):
+    """Inspection protocol of the Clase 2 guide (sections 4-12) over the whole file."""
+    reglas = reglas or reglas_vacias()
+    categorias = []
+    for c in df.columns:
+        if pd.api.types.is_numeric_dtype(df[c]):
+            continue
+        grupos = fn.categorias_inconsistentes(df[c])
+        if grupos:
+            distintos = int(df[c].nunique(dropna=True))
+            sobran = sum(len(g['variantes']) - 1 for g in grupos)
+            categorias.append({'columna': c, 'grupos': grupos, 'distintos': distintos,
+                               'conceptuales': distintos - sobran})
+    ids = None
+    if reglas.get('id') in df.columns:
+        res = fn.ids_repetidos(df, reglas['id'])
+        ids = {'columna': reglas['id'], 'n': res['n'], 'tabla': _tabla(res['filas'])}
+    rangos = []
+    for r in reglas.get('rangos', []):
+        if r['columna'] in df.columns:
+            valores = pd.to_numeric(df[r['columna']], errors='coerce')
+            rangos.append({'regla': texto_rango(r), 'observado_min': valores.min(),
+                           'observado_max': valores.max(),
+                           'tabla': _tabla(fn.fuera_de_rango(df, r['columna'], r.get('min'), r.get('max')))})
+    cruces = []
+    for r in reglas.get('cruces', []):
+        if r['a'] in df.columns and r['b'] in df.columns:
+            cruces.append({'regla': texto_cruce(r),
+                           'tabla': _tabla(fn.inconsistencias_entre(df, r['a'], r['op'], r['b'], r.get('ajuste', 0)))})
+    return {
+        'filas': len(df), 'columnas': df.shape[1],
+        'faltantes': fn.faltantes(df),
+        'duplicados': _tabla(df[df.duplicated(keep=False)]),
+        'duplicados_exactos': int(df.duplicated().sum()),
+        'ids': ids, 'rangos': rangos, 'categorias': categorias, 'cruces': cruces,
+    }
+
+
 def ruta_export_segura(nombre):
     """Absolute path of an exported df_pob file, or None if the name is not allowed."""
     if nombre != os.path.basename(nombre) or not nombre.endswith('_df_pob.csv'):

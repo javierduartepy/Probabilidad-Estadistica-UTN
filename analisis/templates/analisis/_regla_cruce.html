@@ -1,0 +1,23 @@
+<div class="row g-2 mb-2">
+    <div class="col-12 col-md-4">
+        <select class="form-select form-select-sm" name="cruce_a" aria-label="Primera columna">
+            <option value="">— columna —</option>
+            {% for c in columnas %}<option value="{{ c }}"{% if r and c == r.a %} selected{% endif %}>{{ c }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="col-4 col-md-2">
+        <select class="form-select form-select-sm" name="cruce_op" aria-label="Operador">
+            {% for op in operadores %}<option value="{{ op }}"{% if r and op == r.op %} selected{% endif %}>{{ op }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="col-8 col-md-4">
+        <select class="form-select form-select-sm" name="cruce_b" aria-label="Segunda columna">
+            <option value="">— columna —</option>
+            {% for c in columnas %}<option value="{{ c }}"{% if r and c == r.b %} selected{% endif %}>{{ c }}</option>{% endfor %}
+        </select>
+    </div>
+    <div class="col-12 col-md-2">
+        <input class="form-control form-control-sm" name="cruce_ajuste" placeholder="+ ajuste" aria-label="Ajuste (se suma a la segunda columna)"
+               value="{% if r and r.ajuste %}{{ r.ajuste|floatformat:'-6' }}{% endif %}">
+    </div>
+</div>

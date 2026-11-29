@@ -1,6 +1,8 @@
 """Own functions required by the TFI (Parts 1 to 5).
 
 Part 1 — data handling and preparation:
+    inspection (Clase 2 guide, detect only): faltantes, ids_repetidos, fuera_de_rango,
+    categorias_inconsistentes, inconsistencias_entre;
     detectar_codigos_especiales, tabla_calidad, preparar, validar_df_pob,
     verificar_roles, clasificar_variables.
 
@@ -70,6 +72,83 @@ def detectar_codigos_especiales(serie):
         if n:
             encontrados[c if c else '(vacío)'] = n
     return encontrados
+
+
+# --- Inspection (Clase 2 guide): these functions only detect, they never modify df ---
+
+OPERADORES = {
+    '<=': lambda a, b: a <= b,
+    '<': lambda a, b: a < b,
+    '>=': lambda a, b: a >= b,
+    '>': lambda a, b: a > b,
+    '==': lambda a, b: a == b,
+    '!=': lambda a, b: a != b,
+}
+
+
+def _exigir_columna(df, col):
+    if col not in df.columns:
+        raise ValueError(f'La columna {col!r} no existe en la base.')
+
+
+def faltantes(df):
+    """Missing values of every column that has at least one (guide section 7)."""
+    n = len(df)
+    nulos = df.isna().sum()
+    return [{'columna': c, 'nulos': int(v), 'pct': round(v / n * 100, 2)}
+            for c, v in nulos.items() if v > 0]
+
+
+def ids_repetidos(df, col):
+    """Repeated identifiers (guide 8.1): n extra occurrences and every involved row."""
+    _exigir_columna(df, col)
+    return {'n': int(df[col].duplicated().sum()),
+            'filas': df[df[col].duplicated(keep=False)].sort_values(col, kind='stable')}
+
+
+def fuera_de_rango(df, col, minimo=None, maximo=None):
+    """Rows whose value falls outside [minimo, maximo] (guide section 9); empty cells are not counted."""
+    _exigir_columna(df, col)
+    if minimo is None and maximo is None:
+        raise ValueError('Indicá al menos un límite (mínimo o máximo).')
+    valores = pd.to_numeric(df[col], errors='coerce')
+    mascara = pd.Series(False, index=df.index)
+    if minimo is not None:
+        mascara |= valores < minimo
+    if maximo is not None:
+        mascara |= valores > maximo
+    return df[mascara]
+
+
+def _normalizar_texto(v):
+    return ' '.join(str(v).lower().split())
+
+
+def categorias_inconsistentes(serie):
+    """Values that differ only in case or spaces (guide section 10)."""
+    texto = serie.dropna().astype(str)
+    grupos = {}
+    for v in texto.unique():
+        grupos.setdefault(_normalizar_texto(v), []).append(v)
+    conteo = texto.value_counts()
+    return [{'normalizada': k, 'variantes': sorted(vs), 'n': int(sum(conteo[v] for v in vs))}
+            for k, vs in grupos.items() if len(vs) > 1]
+
+
+def inconsistencias_entre(df, col_a, operador, col_b, ajuste=0):
+    """Rows breaking the valid rule `col_a operador col_b + ajuste` (guide section 11).
+
+    Example: antiguedad <= edad - 18 -> inconsistencias_entre(df, 'antiguedad', '<=', 'edad', -18).
+    Rows with an empty value in either column are not counted.
+    """
+    _exigir_columna(df, col_a)
+    _exigir_columna(df, col_b)
+    if operador not in OPERADORES:
+        raise ValueError(f'Operador no válido: {operador!r}.')
+    a = pd.to_numeric(df[col_a], errors='coerce')
+    b = pd.to_numeric(df[col_b], errors='coerce') + ajuste
+    validas = a.notna() & b.notna()
+    return df[validas & ~OPERADORES[operador](a, b)]
 
 
 def _validar_columnas(df, roles):
