@@ -67,163 +67,6 @@ class DeteccionCodigosTests(TestCase):
         self.assertEqual(fila_g['codigos'], {'NA': 1})
 
 
-def df_empleados():
-    """TechSolutions-like sample (Clase 2 guide) with one problem of each kind."""
-    return pd.DataFrame({
-        'id_empleado': [1, 2, 3, 3, 5, 5],
-        'edad': [30, 250, 22, 40, 45, 45],
-        'antiguedad': [5, 2, 15, 10, 3, 3],
-        'area': ['Desarrollo', 'desarrollo', 'DESARROLLO', 'Desarrollo ', 'Ventas', 'Ventas'],
-        'salario': [100.0, np.nan, 300.0, np.nan, 500.0, 500.0],
-    })
-
-
-class InspeccionGuiaTests(TestCase):
-    def test_faltantes_solo_columnas_con_vacios(self):
-        self.assertEqual(fn.faltantes(df_empleados()),
-                         [{'columna': 'salario', 'nulos': 2, 'pct': 33.33}])
-
-    def test_faltantes_sin_vacios_es_lista_vacia(self):
-        self.assertEqual(fn.faltantes(df_empleados().drop(columns='salario')), [])
-
-    def test_ids_repetidos_distinto_de_duplicado_exacto(self):
-        df = df_empleados()
-        self.assertEqual(int(df.duplicated().sum()), 1)
-        res = fn.ids_repetidos(df, 'id_empleado')
-        self.assertEqual(res['n'], 2)
-        self.assertEqual(res['filas']['id_empleado'].tolist(), [3, 3, 5, 5])
-
-    def test_ids_repetidos_columna_inexistente(self):
-        with self.assertRaises(ValueError):
-            fn.ids_repetidos(df_empleados(), 'no_existe')
-
-    def test_fuera_de_rango(self):
-        filas = fn.fuera_de_rango(df_empleados(), 'edad', 18, 65)
-        self.assertEqual(filas['edad'].tolist(), [250])
-        self.assertEqual(fn.fuera_de_rango(df_empleados(), 'edad', None, 30)['edad'].tolist(), [250, 40, 45, 45])
-        self.assertEqual(fn.fuera_de_rango(df_empleados(), 'edad', 25, None)['edad'].tolist(), [22])
-
-    def test_fuera_de_rango_no_cuenta_vacios(self):
-        self.assertEqual(len(fn.fuera_de_rango(df_empleados(), 'salario', 0, 1000)), 0)
-
-    def test_fuera_de_rango_requiere_algun_limite(self):
-        with self.assertRaises(ValueError):
-            fn.fuera_de_rango(df_empleados(), 'edad', None, None)
-
-    def test_categorias_inconsistentes(self):
-        res = fn.categorias_inconsistentes(df_empleados()['area'])
-        self.assertEqual(res, [{'normalizada': 'desarrollo',
-                                'variantes': ['DESARROLLO', 'Desarrollo', 'Desarrollo ', 'desarrollo'],
-                                'n': 4}])
-        self.assertEqual(fn.categorias_inconsistentes(pd.Series(['a', 'b', 'a'])), [])
-
-    def test_inconsistencias_entre_variables(self):
-        # valid rule: antiguedad <= edad - 18 (guide section 11)
-        filas = fn.inconsistencias_entre(df_empleados(), 'antiguedad', '<=', 'edad', -18)
-        self.assertEqual(filas[['edad', 'antiguedad']].values.tolist(), [[22, 15]])
-
-    def test_inconsistencias_operador_invalido(self):
-        with self.assertRaises(ValueError):
-            fn.inconsistencias_entre(df_empleados(), 'antiguedad', '=>', 'edad', 0)
-
-    def test_inspeccion_no_modifica_la_base(self):
-        df = df_empleados()
-        copia = df.copy()
-        fn.faltantes(df)
-        fn.ids_repetidos(df, 'id_empleado')
-        fn.fuera_de_rango(df, 'edad', 18, 65)
-        fn.categorias_inconsistentes(df['area'])
-        fn.inconsistencias_entre(df, 'antiguedad', '<=', 'edad', -18)
-        pd.testing.assert_frame_equal(df, copia)
-
-
-class InspeccionVistaTests(TestCase):
-    """Inspection card of module 1: rules configured on screen, per active file."""
-
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-        self.ds_dir = os.path.join(self.tmp, 'datasets')
-        os.makedirs(self.ds_dir)
-        df_empleados().to_csv(os.path.join(self.ds_dir, 'empleados.csv'), index=False)
-        self.patch = mock.patch.object(data_loader, 'DATASETS_DIR', self.ds_dir)
-        self.patch.start()
-        self.client.post('/seleccionar-dataset/', {'dataset_nombre': 'empleados.csv'})
-
-    def tearDown(self):
-        self.patch.stop()
-        shutil.rmtree(self.tmp, ignore_errors=True)
-
-    def _reglas(self, **extra):
-        datos = {'id_columna': 'id_empleado',
-                 'rango_col': ['edad', ''], 'rango_min': ['18', ''], 'rango_max': ['65', ''],
-                 'cruce_a': ['antiguedad'], 'cruce_op': ['<='], 'cruce_b': ['edad'], 'cruce_ajuste': ['-18']}
-        datos.update(extra)
-        return self.client.post('/modulo-1/reglas/', datos)
-
-    def test_sin_reglas_muestra_lo_que_no_depende_de_reglas(self):
-        r = self.client.get('/modulo-1/')
-        g = r.context['guia']
-        self.assertEqual((g['filas'], g['columnas']), (6, 5))
-        self.assertEqual(g['faltantes'], [{'columna': 'salario', 'nulos': 2, 'pct': 33.33}])
-        self.assertEqual(g['duplicados_exactos'], 1)
-        self.assertEqual(g['duplicados']['total'], 2)  # both copies are listed
-        self.assertIsNone(g['ids'])
-        self.assertEqual(g['rangos'], [])
-        self.assertEqual(g['cruces'], [])
-        cat = g['categorias'][0]
-        self.assertEqual((cat['columna'], cat['distintos'], cat['conceptuales']), ('area', 5, 2))
-        self.assertContains(r, 'Reporte inicial de calidad')
-
-    def test_guardar_reglas_y_ver_resultados(self):
-        r = self._reglas()
-        self.assertEqual(r.status_code, 302)
-        g = self.client.get('/modulo-1/').context['guia']
-        self.assertEqual(g['ids']['columna'], 'id_empleado')
-        self.assertEqual(g['ids']['n'], 2)
-        self.assertEqual(len(g['rangos']), 1)
-        self.assertEqual(g['rangos'][0]['regla'], 'edad entre 18 y 65')
-        self.assertEqual(g['rangos'][0]['tabla']['total'], 1)
-        self.assertEqual(g['cruces'][0]['regla'], 'antiguedad <= edad - 18')
-        self.assertEqual(g['cruces'][0]['tabla']['total'], 1)
-
-    def test_numero_invalido_no_guarda_reglas(self):
-        self._reglas()
-        r = self._reglas(rango_min=['abc', ''])
-        self.assertEqual(r.status_code, 302)
-        r = self.client.get('/modulo-1/')
-        self.assertContains(r, 'no es un número')
-        self.assertEqual(r.context['guia']['rangos'][0]['regla'], 'edad entre 18 y 65')
-
-    def test_columna_inexistente_no_guarda_reglas(self):
-        r = self._reglas(id_columna='no_existe')
-        self.assertEqual(r.status_code, 302)
-        r = self.client.get('/modulo-1/')
-        self.assertContains(r, 'no_existe')
-        self.assertIsNone(r.context['guia']['ids'])
-
-    def test_rango_sin_limites_es_error(self):
-        self._reglas(rango_min=['', ''], rango_max=['', ''])
-        r = self.client.get('/modulo-1/')
-        self.assertContains(r, 'al menos un límite')
-        self.assertIsNone(r.context['guia']['ids'])
-
-    def test_eliminar_reglas(self):
-        self._reglas()
-        self.client.post('/modulo-1/reglas/eliminar/')
-        g = self.client.get('/modulo-1/').context['guia']
-        self.assertIsNone(g['ids'])
-        self.assertEqual(g['rangos'], [])
-
-    def test_inspeccion_no_modifica_el_archivo(self):
-        ruta = os.path.join(self.ds_dir, 'empleados.csv')
-        with open(ruta, 'rb') as f:
-            antes = f.read()
-        self._reglas()
-        self.client.get('/modulo-1/')
-        with open(ruta, 'rb') as f:
-            self.assertEqual(f.read(), antes)
-
-
 class PrepararTests(TestCase):
     def test_codigos_a_nan_duplicados_y_bitacora(self):
         df_pob, bitacora = fn.preparar(df_ejemplo(), config_ejemplo())
@@ -329,14 +172,9 @@ class Modulo1VistaTests(TestCase):
             p.stop()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def _asignar_roles(self, **cambios):
-        roles = dict(config_ejemplo()['roles'], **cambios)
-        self.client.post('/modulo-1/tabla/', {'columnas': list(df_ejemplo().columns), 'top': '5'})
-        self.client.post('/modulo-1/roles/', {f'asignar_{r}': c for r, c in roles.items()})
-
-    def _post_config(self, **extra):
-        self._asignar_roles()
-        datos = {}
+    def _post_config(self):
+        cfg = config_ejemplo()
+        datos = {f'rol_{r}': c for r, c in cfg['roles'].items()}
         datos.update({
             'b_exito': 'si',
             'o_orden': '\n'.join(ORDEN_O),
@@ -345,45 +183,16 @@ class Modulo1VistaTests(TestCase):
             'w_bins': '3',
             'unidad_analisis': 'Una transacción',
         })
-        datos.update(extra)
         return self.client.post('/modulo-1/', datos)
 
-    def test_get_sin_roles_pide_asignar_los_seis_roles(self):
+    def test_get_sin_roles_muestra_inspeccion_y_formulario(self):
         r = self.client.get('/modulo-1/')
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'Preparación')
         self.assertContains(r, 'Manejo y preparación de datos')
         self.assertContains(r, 'read_csv')
-        self.assertContains(r, 'Asigná los seis roles')
-        self.assertNotContains(r, 'name="b_exito"')
+        self.assertContains(r, 'name="rol_X"')
         self.assertNotContains(r, 'Tabla de calidad')
-
-    def test_con_los_seis_roles_muestra_opciones_visibles(self):
-        self._asignar_roles()
-        r = self.client.get('/modulo-1/')
-        self.assertContains(r, 'name="b_exito"')
-        self.assertNotContains(r, 'id="seccionAnterior"')
-        self.assertNotContains(r, 'Asigná los seis roles')
-
-    def test_post_sin_los_seis_roles_no_prepara(self):
-        self.client.post('/modulo-1/tabla/', {'columnas': ['monto'], 'top': '5'})
-        self.client.post('/modulo-1/roles/', {'asignar_X': 'monto'})
-        r = self.client.post('/modulo-1/', {'b_exito': 'si', 'o_orden': '\n'.join(ORDEN_O)})
-        self.assertEqual(r.status_code, 302)
-        r = self.client.get('/modulo-1/')
-        self.assertContains(r, 'Asigná los seis roles')
-        self.assertFalse(os.path.exists(os.path.join(self.datos_dir, 'ventas_df_pob.csv')))
-
-    def test_los_roles_salen_del_modal_no_del_post(self):
-        self._post_config(rol_X='tipo')
-        r = self.client.get('/modulo-1/')
-        self.assertEqual(r.context['data']['calidad'][0]['variable'], 'monto')
-
-    def test_cambiar_roles_en_el_modal_reprocesa(self):
-        self._post_config()
-        self._asignar_roles(X='items')
-        r = self.client.get('/modulo-1/')
-        self.assertEqual(r.context['data']['calidad'][0]['variable'], 'items')
 
     def test_post_aplica_preparar_y_exporta_csv(self):
         r = self._post_config()
@@ -407,8 +216,10 @@ class Modulo1VistaTests(TestCase):
         self.assertEqual(r.status_code, 404)
 
     def test_config_invalida_muestra_error_sin_exportar(self):
-        # O scale that matches no value of the O column -> empty population -> assert fails
-        self._post_config(o_orden='a\nb\nc')
+        datos = {f'rol_{r}': 'monto' for r in 'XWGOBU'}
+        datos.update({'b_exito': 'x', 'o_orden': 'a\nb\nc', 'codigos_nan': '',
+                      'duplicados': 'eliminar', 'w_bins': '3', 'unidad_analisis': ''})
+        self.client.post('/modulo-1/', datos)
         r = self.client.get('/modulo-1/')
         self.assertContains(r, 'No se pudo preparar')
         self.assertFalse(os.path.exists(os.path.join(self.datos_dir, 'ventas_df_pob.csv')))
@@ -522,7 +333,7 @@ class Modulo1VistaTests(TestCase):
         self.assertIn('id="btnArmarTabla"', html)
         # boton entre Importar archivo y Roles de las variables
         self.assertLess(html.index('Importar archivo'), html.index('#modalArmarTabla'))
-        self.assertLess(html.index('#modalArmarTabla'), html.index('id="seccionPreparacion"'))
+        self.assertLess(html.index('#modalArmarTabla'), html.index('Roles de las variables'))
 
     def test_aceptar_arma_tabla_con_columnas_y_top_elegidos(self):
         r = self.client.post('/modulo-1/tabla/', {'columnas': ['monto', 'tipo'], 'top': '3'})
@@ -702,7 +513,7 @@ class Modulo1VistaTests(TestCase):
         self.assertIn('data-bs-target="#modalAsignarRoles"', html)
         self.assertNotIn('id="cardRolesAsignados"', html)
         self.assertLess(html.index('id="cardTablaTrabajo"'), html.index('id="btnAsignarRoles"'))
-        self.assertLess(html.index('id="btnAsignarRoles"'), html.index('id="seccionPreparacion"'))
+        self.assertLess(html.index('id="btnAsignarRoles"'), html.index('id="seccionAnterior"'))
         modal = self._modal_roles(html)
         self.assertIn('modal-dialog-scrollable modal-lg', html[html.index('id="modalAsignarRoles"'):])
         self.assertIn('Asignar roles', modal)
@@ -956,12 +767,12 @@ class Modulo1VistaTests(TestCase):
         self.assertIn('No se pudo leer el archivo.', r.content.decode())
         self.assertNotIn('filas ×', r.content.decode())
 
-    def test_seccion_de_preparacion_visible_con_las_siete_consignas(self):
+    def test_seccion_anterior_queda_oculta_sin_borrarse(self):
         html = self.client.get('/modulo-1/').content.decode()
-        self.assertNotIn('d-none', html[html.index('id="seccionPreparacion"'):][:80])
-        seccion = html[html.index('id="seccionPreparacion"'):]
-        self.assertIn('7. Guardado', seccion)
-        self.assertNotIn('<select class="form-select form-select-sm" name="rol_X"', seccion)
+        self.assertIn('id="seccionAnterior" class="d-none"', html)
+        anterior = html[html.index('id="seccionAnterior"'):]
+        self.assertIn('name="rol_X"', anterior)
+        self.assertIn('7. Guardado', anterior)
 
     def test_modulo_sin_archivos_muestra_carga(self):
         os.remove(os.path.join(self.ds_dir, 'ventas.csv'))

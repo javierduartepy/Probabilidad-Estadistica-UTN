@@ -6,7 +6,6 @@ from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_POST
 from .services.data_loader import guardar_dataset, eliminar_dataset as borrar_dataset, obtener_df_filtrado, leer_archivo_con_meta, dataset_activo, listar_datasets, EXTENSIONES
 from .services import modulo1_preparacion
-import funciones as fn
 from .services.unidad2_descriptiva import procesar_unidad2
 from .services.unidad3_combinatoria import procesar_unidad3
 from .services.unidad4_bayes import procesar_unidad4
@@ -74,13 +73,8 @@ def vista_modulo1(request):
         return render(request, 'analisis/modulo1.html', ctx)
 
     configs = request.session.get('config_modulo1', {})
-    roles = _roles_completos(request, activo, df)
     if request.method == 'POST':
-        if not roles:
-            messages.error(request, 'Asigná los seis roles (X, W, G, O, B y U) en «Parametrizar» antes de preparar df_pob.')
-            return redirect('modulo1')
         config = modulo1_preparacion.config_desde_post(request.POST)
-        config['roles'] = roles  # roles come from the 'Asignar roles' modal, never from this form
         configs[activo] = config
         request.session['config_modulo1'] = configs
         resultado = modulo1_preparacion.procesar_modulo1(df, meta, activo, config, exportar=True)
@@ -89,16 +83,7 @@ def vista_modulo1(request):
                                       f"{resultado['export']['ruta']}.")
         return redirect('modulo1')
 
-    config = configs.get(activo)
-    config = dict(config, roles=roles) if config and roles else None
-    ctx['data'] = modulo1_preparacion.procesar_modulo1(df, meta, activo, config)
-    ctx['roles_completos'] = roles
-    reglas = request.session.get('reglas_modulo1', {}).get(activo) or modulo1_preparacion.reglas_vacias()
-    ctx['reglas'] = reglas
-    ctx['reglas_texto'] = {'rangos': [modulo1_preparacion.texto_rango(r) for r in reglas['rangos']],
-                           'cruces': [modulo1_preparacion.texto_cruce(r) for r in reglas['cruces']]}
-    ctx['guia'] = modulo1_preparacion.inspeccion_guia(df, reglas)
-    ctx['operadores'] = list(fn.OPERADORES)
+    ctx['data'] = modulo1_preparacion.procesar_modulo1(df, meta, activo, configs.get(activo))
     ctx.update(_tabla_armada(request, df, activo))
     ctx.update(_roles_asignados(request, activo, ctx.get('tabla_columnas', [])))
     return render(request, 'analisis/modulo1.html', ctx)
@@ -155,13 +140,6 @@ def _roles_asignados(request, activo, columnas_tabla):
         roles.append({**r, 'columna': col if col in columnas_tabla else ''})
     return {'roles_tabla': roles, 'tiene_roles': any(r['columna'] for r in roles)}
 
-def _roles_completos(request, activo, df):
-    """{role: column} when the six roles are assigned to work-table columns, else None."""
-    columnas = _columnas_tabla_trabajo(request, activo, df)
-    guardados = request.session.get('roles_modulo1', {}).get(activo) or {}
-    roles = {r['rol']: guardados.get(r['rol'], '') for r in ROLES_TABLA}
-    return roles if all(c in columnas for c in roles.values()) else None
-
 def _columnas_tabla_trabajo(request, activo, df):
     """Current work-table columns of the active file (same filter as _tabla_armada)."""
     if df is None:
@@ -189,33 +167,6 @@ def asignar_roles_modulo1(request):
         roles[activo] = elegidos
         request.session['roles_modulo1'] = roles
         messages.success(request, 'Roles asignados.')
-    return redirect('modulo1')
-
-@require_POST
-def reglas_modulo1(request):
-    """Save the inspection rules (ID column, ranges, cross-variable rules) of the active file."""
-    activo, _ = dataset_activo(request)
-    df, _meta = leer_archivo_con_meta(activo)
-    if df is None:
-        messages.error(request, 'No hay un archivo en uso.')
-        return redirect('modulo1')
-    reglas, errores = modulo1_preparacion.reglas_desde_post(request.POST, list(df.columns))
-    if errores:
-        messages.error(request, 'No se guardaron las reglas: ' + ' '.join(errores))
-    else:
-        todas = request.session.get('reglas_modulo1', {})
-        todas[activo] = reglas
-        request.session['reglas_modulo1'] = todas
-        messages.success(request, 'Reglas de inspección guardadas.')
-    return redirect('modulo1')
-
-@require_POST
-def eliminar_reglas_modulo1(request):
-    activo, _ = dataset_activo(request)
-    todas = request.session.get('reglas_modulo1', {})
-    if todas.pop(activo, None) is not None:
-        request.session['reglas_modulo1'] = todas
-        messages.success(request, 'Reglas de inspección eliminadas.')
     return redirect('modulo1')
 
 @require_POST
