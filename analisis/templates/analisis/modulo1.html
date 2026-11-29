@@ -349,6 +349,9 @@
                 {% if guia.cruces %}
                 <tr class="collapse" id="insCruces"><td></td><td colspan="3">{% for r in guia.cruces %}<p class="small fw-semibold mb-1">{{ r.regla }}</p>{% include 'analisis/_tabla_detalle.html' with t=r.tabla %}{% endfor %}</td></tr>
                 {% endif %}
+                <tr><td>8</td><td>Fechas centinela</td>
+                    <td>{% if guia.fechas_centinela %}{% for f in guia.fechas_centinela %}<div>⚠️ <code>{{ f.columna }}</code>: {% for v, n in f.valores.items %}<code class="me-1">{{ v }}</code> ({{ n }}){% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endfor %}<p class="small text-muted mb-0">Fechas con año ≥ 2200 o &lt; 1900: suelen significar «sin fecha». Convertilas a NaT en «Opciones de preparación».</p>{% else %}✅ Ninguna{% endif %}</td>
+                    <td></td></tr>
             </tbody>
         </table>
     </div>
@@ -441,6 +444,22 @@
                     {% endfor %}
                 </tbody>
             </table>
+        </div>
+        <div class="row g-2 mb-2">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="fechas">Columnas de fecha → <code>pd.to_datetime</code></label>
+                <select class="form-select form-select-sm" name="fechas" id="fechas" multiple size="3"
+                        title="Columnas que son fechas (Ctrl + clic para varias)">
+                    {% for c in data.columnas %}<option value="{{ c }}"{% if c in data.form.fechas %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+                <div class="form-text">Opcional. Se leen día/mes/año; lo que no se pueda leer queda como NaT (Ctrl + clic para varias).</div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="fechas_centinela">Fechas centinela → NaT</label>
+                <input class="form-control form-control-sm font-mono" name="fechas_centinela" id="fechas_centinela"
+                       value="{% if data.form.fechas_centinela is not None %}{{ data.form.fechas_centinela }}{% else %}{{ data.fechas_sugeridas }}{% endif %}">
+                <div class="form-text">Separadas por coma. 01/01/4000 suele significar «sin fecha de fin». Detectadas: {{ data.fechas_sugeridas|default:"ninguna" }}.</div>
+            </div>
         </div>
         <div class="row g-2 align-items-end">
             <div class="col-md-4">

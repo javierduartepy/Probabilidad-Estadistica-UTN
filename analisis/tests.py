@@ -48,6 +48,65 @@ def config_ejemplo(**cambios):
     return cfg
 
 
+def df_fechas():
+    """df_ejemplo plus a date column 'hasta' with sentinel dates (01/01/4000 = sin fecha de fin)."""
+    df = df_ejemplo()
+    hasta = ['01/01/4000' if i % 10 == 1 else '31/12/2024' for i in range(len(df))]
+    hasta[3] = 'pendiente'    # not a date
+    hasta[7] = '01/01/1800'   # year < 1900: suggested as sentinel too
+    df['hasta'] = hasta       # row 30 keeps duplicating row 5 ('31/12/2024')
+    return df
+
+
+class FechasTests(TestCase):
+    def test_detectar_fechas_centinela_cuenta_valores_sin_modificar(self):
+        serie = df_fechas()['hasta']
+        copia = serie.copy()
+        self.assertEqual(fn.detectar_fechas_centinela(serie), {'01/01/4000': 3, '01/01/1800': 1})
+        pd.testing.assert_series_equal(serie, copia)
+
+    def test_detectar_fechas_centinela_sin_fechas_es_vacio(self):
+        df = df_ejemplo()
+        for c in ['tipo', 'nivel', 'fraude', 'sucursal']:
+            self.assertEqual(fn.detectar_fechas_centinela(df[c]), {}, c)
+        self.assertEqual(fn.detectar_fechas_centinela(pd.Series(['31/12/2024', '15/03/2023'])), {})
+
+    def test_preparar_convierte_fechas_y_centinelas_a_nat(self):
+        df = df_fechas()
+        df_pob, bitacora = fn.preparar(df, config_ejemplo(fechas=['hasta'], fechas_centinela=[' 01/01/4000 ']))
+        self.assertTrue(pd.api.types.is_datetime64_any_dtype(df_pob['hasta']))
+        self.assertEqual(str(df_pob['hasta'].dtype), 'datetime64[ns]')
+        # rows 0-2 are dropped by the role filters: sentinels 11 and 21 and 'pendiente' (row 3) remain as NaT
+        self.assertEqual(int(df_pob['hasta'].isna().sum()), 3)
+        self.assertEqual(int((df_pob['hasta'] == pd.Timestamp(2024, 12, 31)).sum()), 23)
+        self.assertEqual(int((df_pob['hasta'] == pd.Timestamp(1800, 1, 1)).sum()), 1)
+        pasos = [p for p in bitacora if 'fecha' in p['paso']]
+        self.assertEqual(len(pasos), 1)
+        self.assertEqual(pasos[0]['paso'], 'Columnas de fecha → datetime')
+        self.assertEqual(pasos[0]['detalle'], 'hasta: 3 fechas centinela → NaT, 1 no interpretables → NaT')
+        self.assertEqual((pasos[0]['filas_antes'], pasos[0]['filas_despues'], pasos[0]['eliminadas']), (30, 30, 0))
+        self.assertEqual(len(df_pob), 27)
+        self.assertEqual(df['hasta'].tolist(), df_fechas()['hasta'].tolist())  # input not modified
+
+    def test_preparar_fechas_sin_centinelas_solo_convierte(self):
+        df_pob, bitacora = fn.preparar(df_fechas(), config_ejemplo(fechas=['hasta']))
+        paso = next(p for p in bitacora if 'fecha' in p['paso'])
+        self.assertEqual(paso['detalle'], 'hasta: 0 fechas centinela → NaT, 4 no interpretables → NaT')
+        self.assertEqual(str(df_pob['hasta'].dtype), 'datetime64[ns]')
+
+    def test_preparar_columna_de_fecha_inexistente(self):
+        with self.assertRaisesMessage(ValueError, "La columna de fecha 'no_existe' no existe en la base."):
+            fn.preparar(df_fechas(), config_ejemplo(fechas=['no_existe']))
+
+    def test_preparar_sin_config_de_fechas_no_cambia(self):
+        df_pob, bitacora = fn.preparar(df_fechas(), config_ejemplo())
+        self.assertEqual(df_pob['hasta'].dtype, object)
+        self.assertIn('01/01/4000', df_pob['hasta'].tolist())
+        self.assertFalse(any('fecha' in p['paso'] for p in bitacora))
+        _, vacia = fn.preparar(df_fechas(), config_ejemplo(fechas=[], fechas_centinela=[]))
+        self.assertEqual(vacia, bitacora)
+
+
 class DeteccionCodigosTests(TestCase):
     def test_detecta_codigos_numericos_y_texto(self):
         df = df_ejemplo()
@@ -213,6 +272,15 @@ class InspeccionVistaTests(TestCase):
         g = self.client.get('/modulo-1/').context['guia']
         self.assertIsNone(g['ids'])
         self.assertEqual(g['rangos'], [])
+
+    def test_reporte_sin_fechas_centinela(self):
+        r = self.client.get('/modulo-1/')
+        self.assertEqual(r.context['guia']['fechas_centinela'], [])
+        html = r.content.decode()
+        reporte = html[html.index('id="tablaReporte"'):html.index('id="modalReglas"')]
+        self.assertIn('<td>Fechas centinela</td>', reporte)
+        fila = reporte[reporte.index('<td>Fechas centinela</td>'):]
+        self.assertIn('✅ Ninguna', fila[:fila.index('</tr>')])
 
     def test_inspeccion_no_modifica_el_archivo(self):
         ruta = os.path.join(self.ds_dir, 'empleados.csv')
@@ -412,6 +480,90 @@ class Modulo1VistaTests(TestCase):
         r = self.client.get('/modulo-1/')
         self.assertContains(r, 'No se pudo preparar')
         self.assertFalse(os.path.exists(os.path.join(self.datos_dir, 'ventas_df_pob.csv')))
+
+    # --- Fechas y fechas centinela (consigna 3: pd.to_datetime) ---
+
+    def _usar_df_fechas(self):
+        df_fechas().to_csv(os.path.join(self.ds_dir, 'ventas.csv'), index=False)
+
+    def test_post_con_fechas_convierte_y_muestra_datetime(self):
+        self._usar_df_fechas()
+        r = self._post_config(fechas=['hasta'], fechas_centinela='01/01/4000')
+        self.assertEqual(r.status_code, 302)
+        r = self.client.get('/modulo-1/')
+        data = r.context['data']
+        self.assertNotIn('error', data)
+        self.assertEqual(data['config']['fechas'], ['hasta'])
+        self.assertEqual(data['config']['fechas_centinela'], ['01/01/4000'])
+        self.assertEqual(data['form']['fechas'], ['hasta'])
+        self.assertEqual(data['form']['fechas_centinela'], '01/01/4000')
+        self.assertIn({'columna': 'hasta', 'dtype': 'datetime64[ns]'}, data['tipos_finales'])
+        limpieza = {p['paso']: p['detalle'] for p in data['bitacora_limpieza']}
+        self.assertEqual(limpieza['Columnas de fecha → datetime'],
+                         'hasta: 3 fechas centinela → NaT, 1 no interpretables → NaT')
+        self.assertFalse(any('fecha' in p['paso'] for p in data['bitacora_filtros']))
+        html = r.content.decode()
+        self.assertIn('<td><code>hasta</code></td><td>datetime64[ns]</td>', html)
+        form = html[html.index('id="formRoles"'):]
+        form = form[:form.index('</form>')]
+        self.assertIn('<option value="hasta" selected>hasta</option>', form)
+        self.assertIn('<option value="monto">monto</option>', form)
+        self.assertIn('name="fechas_centinela"', form)
+        self.assertIn('value="01/01/4000"', form)
+        exportado = pd.read_csv(os.path.join(self.datos_dir, 'ventas_df_pob.csv'))
+        self.assertEqual(int(exportado['hasta'].isna().sum()), 3)
+
+    def test_fechas_no_ofrecidas_por_el_formulario_se_descartan(self):
+        self._usar_df_fechas()
+        self._post_config(fechas=['hasta', 'no_existe'], fechas_centinela='01/01/4000')
+        data = self.client.get('/modulo-1/').context['data']
+        self.assertNotIn('error', data)
+        self.assertEqual(data['form']['fechas'], ['hasta'])
+        self.assertIn({'columna': 'hasta', 'dtype': 'datetime64[ns]'}, data['tipos_finales'])
+
+    def test_opciones_sugieren_fechas_centinela(self):
+        self._usar_df_fechas()
+        self._asignar_roles()
+        r = self.client.get('/modulo-1/')
+        self.assertEqual(r.context['data']['fechas_sugeridas'], '01/01/4000, 01/01/1800')
+        self.assertIsNone(r.context['data']['form']['fechas_centinela'])
+        html = r.content.decode()
+        form = html[html.index('id="formRoles"'):]
+        form = form[:form.index('</form>')]
+        self.assertIn('name="fechas"', form)
+        self.assertIn('multiple', form[form.index('name="fechas"') - 200:form.index('name="fechas"') + 200])
+        self.assertIn('value="01/01/4000, 01/01/1800"', form)
+        self.assertIn('01/01/4000 suele significar «sin fecha de fin»', form)
+        self.assertNotIn('<option value="hasta" selected', form)
+
+    def test_post_sin_fechas_no_convierte(self):
+        self._usar_df_fechas()
+        self._post_config()
+        data = self.client.get('/modulo-1/').context['data']
+        self.assertNotIn('error', data)
+        self.assertEqual(data['config']['fechas'], [])
+        self.assertEqual(data['config']['fechas_centinela'], [])
+        self.assertEqual(data['form']['fechas_centinela'], '')
+        self.assertNotIn('hasta', [t['columna'] for t in data['tipos_finales']])
+        self.assertFalse(any('fecha' in p['paso'] for p in data['bitacora']))
+
+    def test_reporte_de_calidad_lista_fechas_centinela(self):
+        self._usar_df_fechas()
+        r = self.client.get('/modulo-1/')
+        self.assertEqual(r.context['guia']['fechas_centinela'],
+                         [{'columna': 'hasta', 'valores': {'01/01/4000': 3, '01/01/1800': 1}}])
+        html = r.content.decode()
+        reporte = html[html.index('id="tablaReporte"'):html.index('id="modalReglas"')]
+        fila = reporte[reporte.index('<td>Fechas centinela</td>'):]
+        fila = fila[:fila.index('</tr>')]
+        self.assertIn('⚠️ <code>hasta</code>', fila)
+        self.assertIn('01/01/4000', fila)
+        self.assertIn('01/01/1800', fila)
+        with open(os.path.join(self.ds_dir, 'ventas.csv'), 'rb') as f:
+            antes = f.read()
+        self.client.get('/modulo-1/')
+        with open(os.path.join(self.ds_dir, 'ventas.csv'), 'rb') as f:
+            self.assertEqual(f.read(), antes)
 
     def test_navegacion_muestra_modulos_en_una_palabra(self):
         r = self.client.get('/modulo-1/')

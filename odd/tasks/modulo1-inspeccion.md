@@ -13,13 +13,18 @@ because the app accepts any uploaded file.
 - S3 Reporte inicial de calidad (guía §12) visible in the module.
 - S4 The roles assigned in the visible "Asignar roles" modal feed `preparar`; the 7 TFI consignas (calidad,
   limpieza, preparar, derivadas, clasificación, guardado) are visible, not in the hidden section.
-- S5 Dates: `pd.to_datetime` and sentinel dates like `01/01/4000` → NaN (consigna 3).
+- S5 Dates (consigna 3: "Corregir los tipos con astype o pd.to_datetime"): the user picks date columns in the
+  preparation options; `preparar` converts them with `pd.to_datetime(errors='coerce', dayfirst=True)` and turns
+  sentinel dates (e.g. `01/01/4000` in `rol_hasta`, meaning "no end date") into NaT, logging both in the
+  bitacora. Sentinels are suggested automatically (parsed year >= 2200 or < 1900) and editable on screen.
+  Detection also appears in the inspection report. Converted columns show their datetime64 dtype in the
+  final types table.
 
 ## Tasks
-- T1 S1 — pure functions in funciones.py + tests — inline — commit: pending
-- T2 S2-S3 — inspection card with on-screen rules + report — inline — commit: pending
-- T3 S4 — wire modal roles to preparar; show consignas section — inline — commit: pending
-- T4 S5 — dates and sentinel dates — inline — commit: pending
+- T1 S1 — pure functions in funciones.py + tests — inline — commit: 6a4ed24 (done)
+- T2 S2-S3 — inspection card with on-screen rules + report — inline — commit: 6a4ed24 (done)
+- T3 S4 — wire modal roles to preparar; show consignas section — inline — commit: 6a4ed24 (done; slice boundary)
+- T4 S5 — dates and sentinel dates — worker (context backstop) — commit: see git log (done)
 
 ## Log
 - L1 (user, 2026-11-29): "pero que mierda te pasa si ya tenes acceso a mi proyecto y estas viendo que yo tambien
