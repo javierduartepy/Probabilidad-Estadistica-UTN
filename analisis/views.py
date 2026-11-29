@@ -79,7 +79,7 @@ def vista_modulo1(request):
         if not roles:
             messages.error(request, 'Asigná los seis roles (X, W, G, O, B y U) en «Parametrizar» antes de preparar df_pob.')
             return redirect('modulo1')
-        config = modulo1_preparacion.config_desde_post(request.POST, columnas=list(df.columns))
+        config = modulo1_preparacion.config_desde_post(request.POST)
         config['roles'] = roles  # roles come from the 'Asignar roles' modal, never from this form
         configs[activo] = config
         request.session['config_modulo1'] = configs

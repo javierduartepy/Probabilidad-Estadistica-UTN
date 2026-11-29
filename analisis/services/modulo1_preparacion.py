@@ -14,15 +14,8 @@ def nombre_export(dataset):
     return os.path.splitext(os.path.basename(dataset))[0] + '_df_pob.csv'
 
 
-def config_desde_post(post, columnas=None):
-    """Build the preparar() config from the role form.
-
-    `columnas`: names the form offers for the date picker; when given, other names are dropped
-    (procesar_modulo1 applies the same filter against the file's columns).
-    """
-    fechas = [c for c in dict.fromkeys(post.getlist('fechas')) if c]
-    if columnas is not None:
-        fechas = [c for c in fechas if c in columnas]
+def config_desde_post(post):
+    """Build the preparar() config from the role form."""
     try:
         w_bins = int(post.get('w_bins', 3))
     except ValueError:
@@ -35,28 +28,7 @@ def config_desde_post(post, columnas=None):
         'duplicados': 'conservar' if post.get('duplicados') == 'conservar' else 'eliminar',
         'w_bins': w_bins if w_bins in (3, 4) else 3,
         'unidad_analisis': post.get('unidad_analisis', '').strip(),
-        'fechas': fechas,
-        'fechas_centinela': [c.strip() for c in post.get('fechas_centinela', '').split(',') if c.strip()],
     }
-
-
-def _fechas_centinela(df):
-    """[{columna, valores: {value: count}}] of the non-numeric columns holding sentinel dates."""
-    encontradas = []
-    for c in df.columns:
-        if pd.api.types.is_numeric_dtype(df[c]):
-            continue
-        valores = fn.detectar_fechas_centinela(df[c])
-        if valores:
-            encontradas.append({'columna': c, 'valores': valores})
-    return encontradas
-
-
-def _fechas_sugeridas(df):
-    sugeridas = []
-    for f in _fechas_centinela(df):
-        sugeridas += [v for v in f['valores'] if v not in sugeridas]
-    return sugeridas
 
 
 def _inspeccion(df, meta):
@@ -111,15 +83,11 @@ def _derivadas(df_pob, config):
 
 def procesar_modulo1(df, meta, dataset, config=None, exportar=False):
     """Build the template context; run preparar() and optionally export df_pob."""
-    if config and 'fechas' in config:
-        # only the columns the date picker offers (the file's columns) reach preparar
-        config = dict(config, fechas=[c for c in config['fechas'] if c in df.columns])
     ctx = {
         'inspeccion': _inspeccion(df, meta),
         'columnas': list(df.columns),
         'valores_por_columna': _valores_por_columna(df),
         'codigos_sugeridos': ', '.join(_codigos_sugeridos(df)),
-        'fechas_sugeridas': ', '.join(_fechas_sugeridas(df)),
         'roles_def': [{'rol': r, 'tipo': fn.TIPO_POR_ROL[r],
                        'seleccion': (config or {}).get('roles', {}).get(r, '')} for r in fn.ROLES],
         'config': config,
@@ -130,9 +98,6 @@ def procesar_modulo1(df, meta, dataset, config=None, exportar=False):
             'duplicados': (config or {}).get('duplicados', 'eliminar'),
             'w_bins': (config or {}).get('w_bins', 3),
             'unidad_analisis': (config or {}).get('unidad_analisis', ''),
-            'fechas': (config or {}).get('fechas', []),
-            'fechas_centinela': (', '.join(config['fechas_centinela'])
-                                 if config and 'fechas_centinela' in config else None),
         },
     }
     if not config:
@@ -146,9 +111,7 @@ def procesar_modulo1(df, meta, dataset, config=None, exportar=False):
         return ctx
 
     cols_roles = [config['roles'][r] for r in fn.ROLES]
-    cols_tipos = cols_roles + ['B', 'w_grupo', 'o_3']
-    cols_tipos += [c for c in config.get('fechas', []) if c not in cols_tipos]
-    es_limpieza = ('Códigos', 'a numérico', 'O a categoría', 'fecha')
+    es_limpieza = ('Códigos', 'a numérico', 'O a categoría')
     ctx.update({
         'bitacora': bitacora,
         'bitacora_limpieza': [p for p in bitacora if any(k in p['paso'] for k in es_limpieza)],
@@ -162,7 +125,7 @@ def procesar_modulo1(df, meta, dataset, config=None, exportar=False):
         'clasificacion': fn.clasificar_variables(df, df_pob, config['roles']),
         'derivadas': _derivadas(df_pob, config),
         'tipos_finales': [{'columna': c, 'dtype': str(df_pob[c].dtype)}
-                          for c in cols_tipos],
+                          for c in [config['roles'][r] for r in fn.ROLES] + ['B', 'w_grupo', 'o_3']],
     })
     nombre = nombre_export(dataset)
     ruta = os.path.join(DATOS_DIR, nombre)
@@ -307,7 +270,6 @@ def inspeccion_guia(df, reglas=None):
         'duplicados': _tabla(df[df.duplicated(keep=False)]),
         'duplicados_exactos': int(df.duplicated().sum()),
         'ids': ids, 'rangos': rangos, 'categorias': categorias, 'cruces': cruces,
-        'fechas_centinela': _fechas_centinela(df),
     }
 
 

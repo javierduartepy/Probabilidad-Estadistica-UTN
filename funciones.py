@@ -3,7 +3,7 @@
 Part 1 — data handling and preparation:
     inspection (Clase 2 guide, detect only): faltantes, ids_repetidos, fuera_de_rango,
     categorias_inconsistentes, inconsistencias_entre;
-    detectar_codigos_especiales, detectar_fechas_centinela, tabla_calidad, preparar, validar_df_pob,
+    detectar_codigos_especiales, tabla_calidad, preparar, validar_df_pob,
     verificar_roles, clasificar_variables.
 
 `config` (used by preparar and friends) is a dict with:
@@ -13,12 +13,7 @@ Part 1 — data handling and preparation:
     codigos_nan      list of non-response codes (as text) to turn into NaN
     duplicados       'eliminar' | 'conservar'
     w_bins           3 | 4, number of pd.cut intervals for w_grupo
-    fechas           optional list of columns to convert with pd.to_datetime(dayfirst=True)
-    fechas_centinela optional list of sentinel dates (as text, e.g. '01/01/4000') turned into NaT
 """
-import re
-import warnings
-
 import numpy as np
 import pandas as pd
 
@@ -77,48 +72,6 @@ def detectar_codigos_especiales(serie):
         if n:
             encontrados[c if c else '(vacío)'] = n
     return encontrados
-
-
-# Dates outside [1900, 2200) are placeholders such as 01/01/4000 ("no end date").
-ANIO_MIN_FECHA, ANIO_MAX_FECHA = 1900, 2200
-_PARECE_FECHA = re.compile(r'\d{1,4}[/.-]\d{1,2}[/.-]\d{1,4}')
-
-
-def a_fecha(serie):
-    """pd.to_datetime(errors='coerce', dayfirst=True) without pandas' format-inference warnings."""
-    with warnings.catch_warnings():
-        warnings.simplefilter('ignore', UserWarning)
-        return pd.to_datetime(serie, errors='coerce', dayfirst=True)
-
-
-def _fuera_de_limites(texto):
-    """True when `texto` is a date pandas cannot hold (year beyond 1677-2262, e.g. 01/01/4000)."""
-    if not _PARECE_FECHA.search(texto):
-        return False
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter('ignore', UserWarning)
-            pd.to_datetime(texto, dayfirst=True)
-    except pd.errors.OutOfBoundsDatetime:
-        return True
-    except (ValueError, TypeError, OverflowError):
-        return False
-    return False
-
-
-def detectar_fechas_centinela(serie):
-    """Return {value: count} of the dates in `serie` with year >= 2200 or < 1900. Never modifies `serie`."""
-    texto = a_texto(serie)
-    fechas = a_fecha(serie)
-    if not pd.api.types.is_datetime64_any_dtype(fechas):  # e.g. mixed time zones
-        fechas = pd.Series(pd.NaT, index=serie.index, dtype='datetime64[ns]')
-    anio = fechas.dt.year
-    mascara = fechas.notna() & ((anio >= ANIO_MAX_FECHA) | (anio < ANIO_MIN_FECHA))
-    sin_parsear = texto.notna() & fechas.isna()
-    if sin_parsear.any():
-        fuera = {v for v in texto[sin_parsear].unique() if _fuera_de_limites(v)}
-        mascara |= sin_parsear & texto.isin(fuera)
-    return {str(v): int(n) for v, n in texto[mascara].value_counts().items()}
 
 
 # --- Inspection (Clase 2 guide): these functions only detect, they never modify df ---
@@ -252,11 +205,6 @@ def preparar(df, config):
     b_exito = [str(v).strip() for v in config.get('b_exito', [])]
     if not b_exito:
         raise ValueError('Indicá al menos un valor de la columna B que cuente como éxito.')
-    fechas = list(dict.fromkeys(config.get('fechas') or []))
-    for col in fechas:
-        if col not in df.columns:
-            raise ValueError(f'La columna de fecha {col!r} no existe en la base.')
-    centinelas = {str(c).strip() for c in config.get('fechas_centinela') or [] if str(c).strip()}
 
     bitacora = []
 
@@ -289,18 +237,7 @@ def preparar(df, config):
     detalle = ', '.join(f'{c}: {n}' for c, n in convertidos.items()) or 'ningún código encontrado'
     registrar('Códigos de no respuesta → NaN', detalle, len(d), len(d))
 
-    # 3. Types: dates (sentinels -> NaT, then pd.to_datetime), numbers, ordered O
-    if fechas:
-        partes = []
-        for col in fechas:
-            es_centinela = a_texto(d[col]).isin(centinelas)
-            d.loc[es_centinela, col] = np.nan
-            validos = int(d[col].notna().sum())
-            d[col] = a_fecha(d[col])
-            invalidas = validos - int(d[col].notna().sum())
-            partes.append(f'{col}: {int(es_centinela.sum())} fechas centinela → NaT, '
-                          f'{invalidas} no interpretables → NaT')
-        registrar('Columnas de fecha → datetime', '; '.join(partes), len(d), len(d))
+    # 3. Types
     for rol in ('X', 'W'):
         col = roles[rol]
         nulos_antes = int(d[col].isna().sum())
