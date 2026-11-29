@@ -40,6 +40,7 @@
             display: flex;
             flex-direction: column;
             padding: 1.5rem 1rem;
+            overflow-y: auto;
         }
         .sidebar .navbar-brand {
             color: #ffffff;
@@ -62,6 +63,10 @@
         .sidebar .nav-link:hover {
             color: #ffffff;
             background-color: rgba(255, 255, 255, 0.06);
+        }
+        .sidebar .nav-link.active {
+            color: #ffffff;
+            background-color: rgba(59, 130, 246, 0.18);
         }
         .sidebar .nav-comparar {
             color: #ffffff !important;
@@ -119,15 +124,16 @@
         </a>
 
         <div>
-            <span class="text-uppercase text-muted fw-bold px-2 mb-2 d-block" style="font-size: 0.68rem; letter-spacing: 0.05em;">Módulos / Unidades</span>
+            <span class="text-uppercase text-muted fw-bold px-2 mb-2 d-block" style="font-size: 0.68rem; letter-spacing: 0.05em;">Módulos</span>
             <ul class="nav flex-column">
-                <li class="nav-item"><a class="nav-link" href="{% url 'unidad1' %}">U1: Auditoría</a></li>
-                <li class="nav-item"><a class="nav-link" href="{% url 'unidad2' %}">U2: Descriptiva</a></li>
-                <li class="nav-item"><a class="nav-link" href="{% url 'unidad3' %}">U3: Combinatoria</a></li>
-                <li class="nav-item"><a class="nav-link" href="{% url 'unidad4' %}">U4: Bayes</a></li>
-                <li class="nav-item"><a class="nav-link" href="{% url 'unidad5' %}">U5: Discretas</a></li>
-                <li class="nav-item"><a class="nav-link" href="{% url 'unidad6' %}">U6: TCL</a></li>
-                <li class="nav-item"><a class="nav-link" href="{% url 'unidad7' %}">U7: Inferencia</a></li>
+                <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'modulo1' %} active{% endif %}" href="{% url 'modulo1' %}">1. Preparación</a></li>
+                <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'modulo2' %} active{% endif %}" href="{% url 'modulo2' %}">2. Descriptiva</a></li>
+                <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'modulo3' %} active{% endif %}" href="{% url 'modulo3' %}">3. Probabilidad</a></li>
+                <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'modulo4' %} active{% endif %}" href="{% url 'modulo4' %}">4. Bayes</a></li>
+                <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'modulo5' %} active{% endif %}" href="{% url 'modulo5' %}">5. Modelos</a></li>
+                <li class="nav-item mt-3"><span class="text-uppercase text-muted fw-bold px-2 mb-1 d-block" style="font-size: 0.68rem; letter-spacing: 0.05em;">Extras (fuera del TFI)</span></li>
+                <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'modulo6' %} active{% endif %}" href="{% url 'modulo6' %}">TCL</a></li>
+                <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'modulo7' %} active{% endif %}" href="{% url 'modulo7' %}">Inferencia</a></li>
                 <li class="nav-item mt-2"><a class="nav-link nav-comparar fw-semibold" href="{% url 'comparar' %}">Comparar Datasets</a></li>
             </ul>
         </div>
@@ -136,6 +142,7 @@
     <!-- Contenido Principal -->
     <div class="main-content">
         <!-- Barra Superior: Botón de Informe a la izquierda + Dataset y Subida a la derecha -->
+        {% block barra_superior %}
         <div class="top-right-bar">
             <div>
                 {% if request.resolver_match.url_name != 'dashboard' and request.resolver_match.url_name != 'bienvenida' %}
@@ -160,11 +167,12 @@
 
                 <form action="{% url 'subir_dataset' %}" method="POST" enctype="multipart/form-data" class="d-flex align-items-center mb-0 gap-2">
                     {% csrf_token %}
-                    <input class="form-control form-control-sm" type="file" name="archivo_csv" accept=".csv,.xlsx,.xls" required style="width: 210px;">
+                    <input class="form-control form-control-sm" type="file" name="archivo_csv" accept=".csv,.xlsx,.xls,.json,.parquet" multiple required style="width: 210px;">
                     <button class="btn btn-primary btn-sm text-nowrap" type="submit">Cargar Archivo</button>
                 </form>
             </div>
         </div>
+        {% endblock %}
 
         <!-- Panel Desplegable del Informe de Probabilidad y Resumen -->
         <div id="contenedorInformeProbabilidad" class="panel-informe p-4 mb-4 d-none">
@@ -259,19 +267,19 @@
                 // 3. Explicación contextual según la unidad o comparación activa
                 const ruta = window.location.pathname;
                 let explicacionProbabilidad = '';
-                if (ruta.includes('unidad-1')) {
-                    explicacionProbabilidad = 'Se auditó la calidad e integridad de los registros de la muestra activa, evaluando la proporción de datos completos frente a valores faltantes o inconsistentes antes de calcular probabilidades.';
-                } else if (ruta.includes('unidad-2')) {
+                if (ruta.includes('modulo-1')) {
+                    explicacionProbabilidad = 'Se inspeccionó la base, se asignaron los roles X, W, G, O, B y U, se evaluó la calidad de esas variables (vacíos, valores distintos y códigos de no respuesta) y se aplicaron los filtros de preparar(df) para obtener la población df_pob.';
+                } else if (ruta.includes('modulo-2')) {
                     explicacionProbabilidad = 'Se resumió el comportamiento real de la muestra mediante medidas de posición (media, mediana) y dispersión (desvío estándar), permitiendo identificar dónde se concentra la mayoría de los casos.';
-                } else if (ruta.includes('unidad-3')) {
+                } else if (ruta.includes('modulo-3')) {
                     explicacionProbabilidad = 'Se calculó la cantidad total de agrupaciones y arreglos posibles sobre los elementos seleccionados de la muestra, diferenciando cuándo importa el orden (permutaciones/variaciones) y cuándo no (combinaciones).';
-                } else if (ruta.includes('unidad-4')) {
+                } else if (ruta.includes('modulo-4')) {
                     explicacionProbabilidad = 'Se aplicó probabilidad condicional y el Teorema de Bayes para medir cómo cambia la probabilidad de pertenecer a una categoría al conocer una característica previa dentro de la muestra.';
-                } else if (ruta.includes('unidad-5')) {
+                } else if (ruta.includes('modulo-5')) {
                     explicacionProbabilidad = 'Se modeló el conteo de éxitos en ensayos discretos (Binomial / Hipergeométrica / Poisson) usando la tasa real observada en el dataset para estimar la probabilidad de ocurrencia de cada escenario.';
-                } else if (ruta.includes('unidad-6')) {
+                } else if (ruta.includes('modulo-6')) {
                     explicacionProbabilidad = 'Mediante el Teorema Central del Límite (TCL), se verificó cómo el promedio de submuestras tiende a una distribución Normal alrededor de la media real, permitiendo calcular probabilidades acumuladas (Z).';
-                } else if (ruta.includes('unidad-7')) {
+                } else if (ruta.includes('modulo-7')) {
                     explicacionProbabilidad = 'Se realizó inferencia estadística mediante intervalos de confianza y pruebas de hipótesis (valor p) para determinar si los resultados observados en la muestra son estadísticamente significativos o producto del azar.';
                 } else if (ruta.includes('comparar')) {
                     explicacionProbabilidad = 'Se contrastaron dos muestras reales bajo exactamente el mismo rango de filtros, evaluando mediante pruebas de hipótesis (T-Test de Welch y Chi-cuadrado) si las diferencias observadas entre ambas poblaciones son reales o atribuibles al azar (nivel de significancia α = 0,05).';

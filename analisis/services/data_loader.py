@@ -4,6 +4,7 @@ import numpy as np
 from django.conf import settings
 
 DATASETS_DIR = os.path.join(settings.MEDIA_ROOT, 'datasets')
+EXTENSIONES = ('.csv', '.xlsx', '.xls', '.json', '.parquet')
 
 def guardar_dataset(archivo):
     os.makedirs(DATASETS_DIR, exist_ok=True)
@@ -13,20 +14,36 @@ def guardar_dataset(archivo):
             destino.write(chunk)
     return archivo.name
 
+def eliminar_dataset(nombre):
+    """Delete an uploaded dataset; only names currently listed are allowed."""
+    if not nombre or nombre not in listar_datasets():
+        return False
+    os.remove(os.path.join(DATASETS_DIR, nombre))
+    return True
+
 def listar_datasets():
     if not os.path.exists(DATASETS_DIR):
         return []
-    return sorted([f for f in os.listdir(DATASETS_DIR) if f.endswith(('.csv', '.xlsx', '.xls'))])
+    return sorted([f for f in os.listdir(DATASETS_DIR) if f.lower().endswith(EXTENSIONES)])
 
-def leer_archivo_df(nombre_archivo):
+def leer_archivo_con_meta(nombre_archivo):
+    """Read a dataset and report how it was read: (df, {'funcion', 'encoding', 'sep'})."""
     if not nombre_archivo:
-        return None
+        return None, {}
     ruta = os.path.join(DATASETS_DIR, nombre_archivo)
     if not os.path.exists(ruta):
-        return None
-    
-    if nombre_archivo.endswith(('.xlsx', '.xls')):
-        return pd.read_excel(ruta)
+        return None, {}
+
+    nombre = nombre_archivo.lower()
+    if nombre.endswith(('.xlsx', '.xls')):
+        return pd.read_excel(ruta), {'funcion': 'pd.read_excel', 'encoding': '-', 'sep': '-'}
+    if nombre.endswith('.json'):
+        return pd.read_json(ruta), {'funcion': 'pd.read_json', 'encoding': '-', 'sep': '-'}
+    if nombre.endswith('.parquet'):
+        try:
+            return pd.read_parquet(ruta), {'funcion': 'pd.read_parquet', 'encoding': '-', 'sep': '-'}
+        except ImportError:
+            return None, {'error': 'Para leer .parquet hace falta instalar pyarrow.'}
 
     # Prueba combinaciones de codificación y separador típicas de portales argentinos
     for enc in ['utf-8', 'latin-1', 'cp1252']:
@@ -34,18 +51,27 @@ def leer_archivo_df(nombre_archivo):
             try:
                 df = pd.read_csv(ruta, encoding=enc, sep=sep)
                 if df.shape[1] > 1 and len(df) > 0:
-                    return df
+                    return df, {'funcion': 'pd.read_csv', 'encoding': enc,
+                                'sep': {'\t': 'tabulador'}.get(sep, sep)}
             except Exception:
                 continue
-    return None
+    return None, {}
 
-def obtener_df_filtrado(request):
+def leer_archivo_df(nombre_archivo):
+    return leer_archivo_con_meta(nombre_archivo)[0]
+
+def dataset_activo(request):
+    """Name of the active dataset (falls back to the first available one)."""
     disponibles = listar_datasets()
     activo = request.session.get('dataset_activo')
     if not activo or activo not in disponibles:
         activo = disponibles[0] if disponibles else None
         if activo:
             request.session['dataset_activo'] = activo
+    return activo, disponibles
+
+def obtener_df_filtrado(request):
+    activo, disponibles = dataset_activo(request)
 
     df = leer_archivo_df(activo)
     if df is None:

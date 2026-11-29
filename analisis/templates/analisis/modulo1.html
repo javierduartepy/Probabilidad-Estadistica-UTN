@@ -1,0 +1,699 @@
+{% extends 'analisis/base.html' %}
+{% block barra_superior %}{% endblock %}
+{% block content %}
+<!-- Encabezado de página -->
+<div class="mb-3">
+    <h2 class="h4 fw-normal mb-1">1. Preparación</h2>
+    <p class="small fw-semibold text-dark mb-0">Manejo y preparación de datos</p>
+</div>
+
+<!-- Importar archivo -->
+<div class="card shadow-sm mb-4 border-0">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Importar archivo</h3>
+    </div>
+    <div class="card-body p-4">
+        <form action="{% url 'subir_dataset' %}" method="POST" enctype="multipart/form-data" class="d-flex gap-2 mb-1">
+            {% csrf_token %}
+            <input type="hidden" name="activar" value="0">
+            <input class="form-control" type="file" name="archivo_csv" multiple required
+                   accept=".csv,.xlsx,.xls,.json,.parquet">
+            <button class="btn btn-primary text-nowrap px-4" type="submit">Importar</button>
+        </form>
+        <p class="small text-muted mb-4">Formatos admitidos: CSV, Excel, JSON y Parquet. Podés importar uno o varios a la vez.</p>
+        {% if error_lectura %}<div class="alert alert-danger py-2 small">{{ error_lectura }}</div>{% endif %}
+        {% if datasets_disponibles %}
+        <table class="table align-middle mb-0">
+            <thead><tr><th class="text-secondary fw-semibold">Nombre</th><th class="text-secondary fw-semibold text-end">Acciones</th></tr></thead>
+            <tbody>
+                {% for ds in datasets_disponibles %}
+                <tr{% if ds == dataset_activo %} class="table-primary"{% endif %}>
+                    <td>{{ ds }}</td>
+                    <td class="text-end">
+                        {% if ds == dataset_activo %}
+                        <span class="badge bg-primary me-2">En uso</span>
+                        {% else %}
+                        <form action="{% url 'seleccionar_dataset' %}" method="POST" class="d-inline mb-0">
+                            {% csrf_token %}
+                            <input type="hidden" name="dataset_nombre" value="{{ ds }}">
+                            <button class="btn btn-outline-primary btn-sm" type="submit">Usar</button>
+                        </form>
+                        {% endif %}
+                        <button type="button" class="btn btn-outline-secondary btn-sm" data-archivo="{{ ds }}"
+                                data-bs-toggle="modal" data-bs-target="#modalDimensiones">Dimensiones</button>
+                        <form action="{% url 'eliminar_dataset' %}" method="POST" class="d-inline mb-0"
+                              onsubmit="return confirm('¿Eliminar {{ ds|escapejs }}? Esta acción no se puede deshacer.');">
+                            {% csrf_token %}
+                            <input type="hidden" name="dataset_nombre" value="{{ ds }}">
+                            <button class="btn btn-outline-danger btn-sm" type="submit">Eliminar</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="mb-0 text-muted">Todavía no hay archivos: importá uno para empezar.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if datasets_disponibles %}
+<div class="modal fade" id="modalDimensiones" tabindex="-1" aria-labelledby="modalDimensionesTitulo" aria-hidden="true"
+     data-url="{% url 'dimensiones_modulo1' %}">
+    <div class="modal-dialog modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalDimensionesTitulo">Dimensiones</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body" id="modalDimensionesCuerpo"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cerrar</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if data %}
+{% with insp=data.inspeccion %}
+<!-- Armar tabla: elegir columnas y cantidad de registros -->
+{% if tabla_columnas %}
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardTablaTrabajo">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Tabla de trabajo</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="btnEditarTabla" data-bs-toggle="modal" data-bs-target="#modalArmarTabla">Editar tabla</button>
+            <form method="POST" action="{% url 'eliminar_tabla_modulo1' %}" class="mb-0"
+                  onsubmit="return confirm('¿Seguro que querés eliminar la tabla de trabajo? El archivo no se borra.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm">Eliminar</button>
+            </form>
+        </div>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        <form method="GET" action="{% url 'modulo1' %}" id="formFiltroTabla" class="row g-2 align-items-center mb-3">
+            <div class="col-12 col-md-4">
+                <select class="form-select" name="col" aria-label="Columna donde buscar">
+                    {% for c in tabla_columnas %}
+                    <option value="{{ c }}"{% if c == tabla_filtro.col %} selected{% endif %}>{{ c }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md">
+                <input class="form-control" type="search" name="q" value="{{ tabla_filtro.q|default:'' }}"
+                       placeholder="Escribí el valor o parte de él" aria-label="Texto a buscar">
+            </div>
+            <div class="col-auto d-flex gap-2">
+                <button class="btn btn-primary" type="submit">Buscar</button>
+                <a class="btn btn-outline-secondary" href="{% url 'modulo1' %}" id="btnLimpiarFiltro">Limpiar</a>
+            </div>
+        </form>
+        {% if tabla_filtro and not tabla_info.total %}
+        <p class="small text-muted mb-2">No se encontraron registros para «{{ tabla_filtro.q }}» en <strong>{{ tabla_filtro.col }}</strong>.</p>
+        {% elif tabla_filtro %}
+        <p class="small text-muted mb-2">Mostrando {{ tabla_info.desde }}–{{ tabla_info.hasta }} de {{ tabla_info.total }} registros encontrados (de {{ tabla_info.total_archivo }}) · página {{ tabla_info.pagina }} de {{ tabla_info.paginas }} · {{ tabla_info.columnas }} columnas.</p>
+        {% else %}
+        <p class="small text-muted mb-2">Mostrando {{ tabla_info.desde }}–{{ tabla_info.hasta }} de {{ tabla_info.total }} registros · página {{ tabla_info.pagina }} de {{ tabla_info.paginas }} · {{ tabla_info.columnas }} columnas.</p>
+        {% endif %}
+        <div class="table-responsive" style="max-height: 420px; overflow: auto;">
+            <table class="table table-sm table-striped table-hover align-middle mb-0 text-start" id="tablaTrabajo">
+                <thead class="table-light" style="position: sticky; top: 0;">
+                    <tr>{% for c in tabla_columnas %}<th>{{ c }}</th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla_filas %}
+                    <tr>{% for v in fila %}<td>{{ v }}</td>{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if tabla_info.paginas > 1 %}
+        <nav aria-label="Paginado de la tabla de trabajo" class="mt-3">
+            <ul class="pagination pagination-sm flex-wrap justify-content-center mb-0">
+                <li class="page-item{% if tabla_info.pagina == 1 %} disabled{% endif %}">
+                    <a class="page-link" href="?pagina={{ tabla_info.pagina|add:'-1' }}{% if tabla_qs %}&amp;{{ tabla_qs }}{% endif %}">« Anterior</a>
+                </li>
+                {% for n in tabla_info.numeros %}
+                {% if n %}
+                <li class="page-item{% if n == tabla_info.pagina %} active{% endif %}">
+                    <a class="page-link" href="?pagina={{ n }}{% if tabla_qs %}&amp;{{ tabla_qs }}{% endif %}">{{ n }}</a>
+                </li>
+                {% else %}
+                <li class="page-item disabled"><span class="page-link">…</span></li>
+                {% endif %}
+                {% endfor %}
+                <li class="page-item{% if tabla_info.pagina == tabla_info.paginas %} disabled{% endif %}">
+                    <a class="page-link" href="?pagina={{ tabla_info.pagina|add:'1' }}{% if tabla_qs %}&amp;{{ tabla_qs }}{% endif %}">Siguiente »</a>
+                </li>
+            </ul>
+        </nav>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="mb-4">
+    <button type="button" class="btn btn-primary px-4" id="btnArmarTabla" data-bs-toggle="modal" data-bs-target="#modalArmarTabla">Armar tabla</button>
+</div>
+{% endif %}
+
+<!-- Roles sobre la tabla de trabajo -->
+{% if tabla_columnas %}
+{% if tiene_roles %}
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardRolesAsignados">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Roles asignados</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="btnEditarRoles" data-bs-toggle="modal" data-bs-target="#modalAsignarRoles">Editar roles</button>
+            <form method="POST" action="{% url 'eliminar_roles_modulo1' %}" class="mb-0"
+                  onsubmit="return confirm('¿Seguro que querés eliminar los roles asignados? Tu tabla no se borra.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-outline-danger btn-sm">Eliminar</button>
+            </form>
+        </div>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 text-start" id="tablaRoles">
+                <thead class="table-light">
+                    <tr><th style="width: 60px;">Rol</th><th>Tipo</th><th>Uso en el TFI</th><th>Columna elegida</th></tr>
+                </thead>
+                <tbody>
+                    {% for r in roles_tabla %}
+                    <tr>
+                        <td><strong>{{ r.rol }}</strong></td>
+                        <td class="small">{{ r.tipo }}</td>
+                        <td class="small">{{ r.uso }}</td>
+                        {% if r.columna %}<td>{{ r.columna }}</td>{% else %}<td class="text-muted small">Sin asignar</td>{% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="mb-4">
+    <button type="button" class="btn btn-primary px-4" id="btnAsignarRoles" data-bs-toggle="modal" data-bs-target="#modalAsignarRoles">Parametrizar</button>
+</div>
+{% endif %}
+{% endif %}
+
+<div class="modal fade" id="modalArmarTabla" tabindex="-1" aria-labelledby="modalArmarTablaTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-lg">
+        <form class="modal-content" method="POST" action="{% url 'armar_tabla_modulo1' %}" id="formArmarTabla">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalArmarTablaTitulo">Armar tabla — {{ dataset_activo }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted">Elegí las columnas con las que vas a trabajar.</p>
+                <table class="table table-sm align-middle">
+                    <thead><tr><th style="width: 40px;"></th><th>Columna</th><th>Tipo</th><th class="text-end">Vacíos</th></tr></thead>
+                    <tbody>
+                        {% for c in insp.dtypes %}
+                        <tr>
+                            <td><input class="form-check-input" type="checkbox" name="columnas" value="{{ c.columna }}"{% if c.columna in tabla_sel.columnas %} checked{% endif %} id="col{{ forloop.counter }}"></td>
+                            <td><label for="col{{ forloop.counter }}">{{ c.columna }}</label></td>
+                            <td class="small text-muted">{{ c.dtype }}</td>
+                            <td class="small text-end">{{ c.nulos }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                <div class="d-flex align-items-center gap-2">
+                    <label class="form-label fw-semibold mb-0" for="topRegistros">Top</label>
+                    <input class="form-control" type="number" name="top" id="topRegistros" min="1" step="1" required
+                           value="{{ tabla_sel.top }}" style="width: 120px;">
+                    <span class="small text-muted">registros por página</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Aceptar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if tabla_columnas %}
+<div class="modal fade" id="modalAsignarRoles" tabindex="-1" aria-labelledby="modalAsignarRolesTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-lg">
+        <form class="modal-content" method="POST" action="{% url 'asignar_roles_modulo1' %}" id="formAsignarRoles">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalAsignarRolesTitulo">Asignar roles</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-1">Elegí qué columna de tu tabla cumple cada papel.</p>
+                <p class="small text-muted">Es opcional: asigná ahora los que puedas; el resto lo completás cuando lo necesites en los módulos siguientes.</p>
+                <div class="row g-3">
+                    {% for r in roles_tabla %}
+                    <div class="col-12 col-md-6">
+                        <div class="border rounded p-3 h-100">
+                            <label class="visually-hidden" for="asignar_{{ r.rol }}">Columna para el rol {{ r.rol }}</label>
+                            <select class="form-select" name="asignar_{{ r.rol }}" id="asignar_{{ r.rol }}">
+                                <option value="">— elegir —</option>
+                                {% for c in tabla_columnas %}
+                                <option value="{{ c }}"{% if c == r.columna %} selected{% endif %}>{{ c }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="small mt-2">
+                                <p class="mb-1"><span class="badge bg-primary me-1">{{ r.rol }}</span> <strong>{{ r.tipo }}</strong></p>
+                                <p class="mb-2"><span class="fw-semibold">Uso en el TFI:</span> {{ r.uso }}</p>
+                                <p class="mb-1">{{ r.explicacion }}</p>
+                                <p class="mb-1 fw-semibold">{{ r.elegi }}</p>
+                                <p class="mb-1"><span class="fw-semibold">Para qué:</span> {{ r.para }}{% if r.nota %} {{ r.nota }}{% endif %}</p>
+                                <p class="mb-0 text-muted">Ej.: {{ r.ejemplo }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Aceptar</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<!-- Sección anterior (oculta, se conserva sin cambios) -->
+<div id="seccionAnterior" class="d-none">
+<!-- Roles: cómo se arma la tabla -->
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">Roles de las variables</h3>
+    <p class="small text-muted">Elegí qué columna de <code>{{ dataset_activo }}</code> cumple cada rol. Con esta elección se arman la
+        tabla de calidad, la limpieza y <code>df_pob</code>.</p>
+    <form method="POST" action="{% url 'modulo1' %}" id="formRoles">
+        {% csrf_token %}
+        <div class="table-responsive">
+            <table class="table table-sm align-middle">
+                <thead><tr><th style="width: 60px;">Rol</th><th>Tipo requerido</th><th style="width: 260px;">Columna</th><th>Opciones del rol</th></tr></thead>
+                <tbody>
+                    {% for r in data.roles_def %}
+                    <tr>
+                        <td><strong>{{ r.rol }}</strong></td>
+                        <td class="small">{{ r.tipo }}</td>
+                        <td>
+                            <select class="form-select form-select-sm" name="rol_{{ r.rol }}" id="rol_{{ r.rol }}" required>
+                                <option value="">— elegir columna —</option>
+                                {% for c in data.columnas %}
+                                <option value="{{ c }}" {% if c == r.seleccion %}selected{% endif %}>{{ c }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td>
+                            {% if r.rol == 'B' %}
+                            <select class="form-select form-select-sm" name="b_exito" id="b_exito" multiple size="3" required
+                                    title="Valores que cuentan como éxito (Ctrl + clic para varios)"></select>
+                            <div class="form-text mt-0">Valores que cuentan como «éxito» (Ctrl + clic para varios).</div>
+                            {% elif r.rol == 'O' %}
+                            <textarea class="form-control form-control-sm font-mono" name="o_orden" id="o_orden" rows="3" required
+                                      title="Orden de la escala, de menor a mayor">{{ data.form.o_orden }}</textarea>
+                            <div class="form-text mt-0">Orden de la escala, de menor a mayor (uno por línea).</div>
+                            {% elif r.rol == 'W' %}
+                            <div class="d-flex align-items-center gap-2">
+                                <label class="small text-nowrap" for="w_bins">Intervalos de <code>w_grupo</code></label>
+                                <select class="form-select form-select-sm" name="w_bins" id="w_bins" style="width: 80px;">
+                                    <option value="3" {% if data.form.w_bins == 3 %}selected{% endif %}>3</option>
+                                    <option value="4" {% if data.form.w_bins == 4 %}selected{% endif %}>4</option>
+                                </select>
+                            </div>
+                            {% else %}<span class="text-muted small">—</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="codigos_nan">Códigos de no respuesta → NaN</label>
+                <input class="form-control form-control-sm font-mono" name="codigos_nan" id="codigos_nan"
+                       value="{% if data.form.codigos_nan is not None %}{{ data.form.codigos_nan }}{% else %}{{ data.codigos_sugeridos }}{% endif %}">
+                <div class="form-text">Separados por coma. Detectados: {{ data.codigos_sugeridos|default:"ninguno" }}.</div>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small fw-semibold mb-1" for="duplicados">Duplicados</label>
+                <select class="form-select form-select-sm" name="duplicados" id="duplicados">
+                    <option value="eliminar" {% if data.form.duplicados == 'eliminar' %}selected{% endif %}>Eliminar</option>
+                    <option value="conservar" {% if data.form.duplicados == 'conservar' %}selected{% endif %}>Conservar</option>
+                </select>
+                <div class="form-text">Hay {{ insp.duplicados }}.</div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1" for="unidad_analisis">Unidad de análisis</label>
+                <input class="form-control form-control-sm" name="unidad_analisis" id="unidad_analisis"
+                       value="{{ data.form.unidad_analisis }}" placeholder="Qué representa cada fila">
+                <div class="form-text">Ej.: un funcionario, una transacción.</div>
+            </div>
+            <div class="col-md-2">
+                <button type="submit" class="btn btn-primary btn-sm w-100 mb-4">Armar tabla</button>
+            </div>
+        </div>
+    </form>
+</div>
+
+{% if data.error %}
+<div class="alert alert-danger">No se pudo preparar <code>df_pob</code>: {{ data.error }}</div>
+{% endif %}
+
+<!-- Consignas de la Parte 1 -->
+<div class="card shadow-sm p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <h3 class="h5 mb-0">Consignas de la Parte 1</h3>
+        <div class="d-flex gap-1">
+            <button type="button" class="btn btn-outline-secondary btn-sm py-0" id="btnVerTodo">Ver todo</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm py-0" id="btnOcultarTodo">Ocultar todo</button>
+        </div>
+    </div>
+    <table class="table table-sm align-middle mb-0">
+        <thead><tr><th style="width: 40px;">#</th><th>Consigna</th><th>Resultado</th><th style="width: 70px;"></th></tr></thead>
+        <tbody>
+            <tr><td>1</td><td>Carga e inspección</td>
+                <td class="small">✅ {{ insp.filas }} filas × {{ insp.columnas }} columnas ({{ insp.lectura.funcion }})</td>
+                <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso1">Ver</button></td></tr>
+            <tr><td>2</td><td>Calidad de datos</td>
+                <td class="small">{% if data.calidad %}✅ 6 roles evaluados · {{ insp.duplicados }} duplicados{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso2">Ver</button></td></tr>
+            <tr><td>3</td><td>Limpieza</td>
+                <td class="small">{% if data.bitacora %}✅ Códigos → NaN y tipos corregidos{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso3">Ver</button></td></tr>
+            <tr><td>4</td><td>Función de filtrado <code>preparar(df)</code></td>
+                <td class="small">{% if data.bitacora %}✅ N = {{ data.n_inicial }} → {{ data.n_final }} · {{ data.asserts|length }} asserts{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso4">Ver</button></td></tr>
+            <tr><td>5</td><td>Variables derivadas</td>
+                <td class="small">{% if data.bitacora %}✅ <code>w_grupo</code> y <code>o_3</code>{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso5">Ver</button></td></tr>
+            <tr><td>6</td><td>Clasificación de variables</td>
+                <td class="small">{% if data.bitacora %}✅ Tipo estadístico vs. dtype{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso6">Ver</button></td></tr>
+            <tr><td>7</td><td>Guardado</td>
+                <td class="small">{% if data.export %}✅ <code>{{ data.export.ruta }}</code>{% elif data.error %}❌ Error{% else %}⏳ Elegí los roles{% endif %}</td>
+                <td><button class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#paso7">Ver</button></td></tr>
+        </tbody>
+    </table>
+</div>
+
+<!-- 1. Carga e inspección -->
+<div class="collapse paso {% if not data.config %}show{% endif %}" id="paso1">
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">1. Carga e inspección</h3>
+    <div class="row g-3">
+        <div class="col-md-4">
+            <table class="table table-sm mb-0">
+                <tbody>
+                    <tr><th>Archivo</th><td>{{ dataset_activo }}</td></tr>
+                    <tr><th>Lectura</th><td>{{ insp.lectura.funcion }}</td></tr>
+                    <tr><th>Codificación</th><td>{{ insp.lectura.encoding }}</td></tr>
+                    <tr><th>Separador</th><td>{{ insp.lectura.sep }}</td></tr>
+                    <tr><th>Dimensiones</th><td>{{ insp.filas }} filas × {{ insp.columnas }} columnas</td></tr>
+                    <tr><th>Unidad de análisis</th><td>{{ data.form.unidad_analisis|default:"(sin definir)" }}</td></tr>
+                </tbody>
+            </table>
+            <p class="small text-muted mt-2 mb-0">Al leer, pandas convierte en NaN las celdas vacías y los textos
+                <code>NA</code>, <code>NULL</code> o <code>NaN</code>, así que se cuentan como vacíos.</p>
+        </div>
+        <div class="col-md-8">
+            <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
+                <table class="table table-sm table-striped mb-0">
+                    <thead><tr><th>Columna</th><th>dtype</th><th>Vacíos</th><th>Distintos</th></tr></thead>
+                    <tbody>
+                        {% for c in insp.dtypes %}
+                        <tr><td><code>{{ c.columna }}</code></td><td>{{ c.dtype }}</td><td>{{ c.nulos }}</td><td>{{ c.distintos }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <h4 class="h6 mt-3">Primeras filas</h4>
+    <div class="table-responsive">{{ insp.head|safe }}</div>
+</div>
+</div>
+
+<!-- 2. Calidad de datos -->
+<div class="collapse paso {% if data.config %}show{% endif %}" id="paso2">
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">2. Calidad de datos</h3>
+    {% if data.calidad %}
+    <h4 class="h6">Tabla de calidad de las variables de los seis roles</h4>
+    <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+            <thead><tr><th>Rol</th><th>Variable</th><th>dtype</th><th>Vacíos</th><th>% vacíos</th><th>Distintos</th><th>Códigos especiales encontrados</th></tr></thead>
+            <tbody>
+                {% for f in data.calidad %}
+                <tr>
+                    <td><strong>{{ f.rol }}</strong></td><td><code>{{ f.variable }}</code></td><td>{{ f.dtype }}</td>
+                    <td>{{ f.nulos }}</td><td>{{ f.pct_nulos }} %</td><td>{{ f.distintos }}</td>
+                    <td>{% for k, v in f.codigos.items %}<span class="badge bg-warning text-dark me-1">{{ k }}: {{ v }}</span>{% empty %}<span class="text-muted">ninguno</span>{% endfor %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <p class="small text-muted mt-2 mb-0">Filas duplicadas exactas en la base original: <strong>{{ insp.duplicados }}</strong>
+        → decisión: <strong>{{ data.form.duplicados }}</strong>.</p>
+    {% else %}
+    <p class="mb-0 text-muted">Elegí los roles y tocá «Armar tabla».</p>
+    {% endif %}
+</div>
+</div>
+
+<!-- 3. Limpieza -->
+<div class="collapse paso" id="paso3">
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">3. Limpieza</h3>
+    {% if data.bitacora %}
+    <div class="row g-3">
+        <div class="col-md-7">
+            <table class="table table-sm table-striped mb-2">
+                <thead><tr><th>Paso</th><th>Detalle</th></tr></thead>
+                <tbody>{% for p in data.bitacora_limpieza %}<tr><td>{{ p.paso }}</td><td>{{ p.detalle }}</td></tr>{% endfor %}</tbody>
+            </table>
+            <h4 class="h6">Verificación: códigos que quedan en <code>df_pob</code></h4>
+            <table class="table table-sm mb-0">
+                <tbody>{% for r in data.codigos_restantes %}<tr><td><code>{{ r.columna }}</code></td><td>{% if r.n == 0 %}✅ 0{% else %}❌ {{ r.n }}{% endif %}</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+        <div class="col-md-5">
+            <h4 class="h6">Tipos después de la limpieza</h4>
+            <table class="table table-sm mb-0">
+                <tbody>{% for t in data.tipos_finales %}<tr><td><code>{{ t.columna }}</code></td><td>{{ t.dtype }}</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+    </div>
+    {% else %}<p class="mb-0 text-muted">Pendiente.</p>{% endif %}
+</div>
+</div>
+
+<!-- 4. Función de filtrado -->
+<div class="collapse paso" id="paso4">
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">4. Función de filtrado <code>preparar(df)</code></h3>
+    {% if data.bitacora %}
+    <div class="row g-3">
+        <div class="col-md-8">
+            <table class="table table-sm table-striped mb-0">
+                <thead><tr><th>Filtro</th><th>Detalle</th><th>Filas antes</th><th>Filas después</th><th>Eliminadas</th></tr></thead>
+                <tbody>{% for p in data.bitacora_filtros %}<tr><td>{{ p.paso }}</td><td>{{ p.detalle }}</td><td>{{ p.filas_antes }}</td><td>{{ p.filas_despues }}</td><td>{{ p.eliminadas }}</td></tr>{% endfor %}</tbody>
+            </table>
+            <p class="mt-2 mb-0">N inicial: <strong>{{ data.n_inicial }}</strong> → N final de <code>df_pob</code>: <strong>{{ data.n_final }}</strong></p>
+        </div>
+        <div class="col-md-4">
+            <h4 class="h6">Asserts que pasaron</h4>
+            <ul class="list-unstyled small mb-0">{% for a in data.asserts %}<li>✅ {{ a }}</li>{% endfor %}</ul>
+        </div>
+    </div>
+    {% else %}<p class="mb-0 text-muted">Pendiente.</p>{% endif %}
+</div>
+</div>
+
+<!-- 5. Variables derivadas -->
+<div class="collapse paso" id="paso5">
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">5. Variables derivadas</h3>
+    {% if data.bitacora %}
+    <div class="row g-3">
+        <div class="col-md-6">
+            <h4 class="h6"><code>w_grupo</code> (W agrupada con <code>pd.cut</code>)</h4>
+            <table class="table table-sm table-striped mb-0">
+                <thead><tr><th>Intervalo</th><th>Casos</th></tr></thead>
+                <tbody>{% for w in data.derivadas.w_grupo %}<tr><td>{{ w.intervalo }}</td><td>{{ w.n }}</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+        <div class="col-md-6">
+            <h4 class="h6"><code>o_3</code> (O resumida en tres categorías ordenadas)</h4>
+            <table class="table table-sm table-striped mb-0">
+                <thead><tr><th>Categoría</th><th>Incluye</th><th>Casos</th></tr></thead>
+                <tbody>{% for o in data.derivadas.o_3 %}<tr><td>{{ o.categoria }}</td><td>{{ o.incluye }}</td><td>{{ o.n }}</td></tr>{% endfor %}</tbody>
+            </table>
+        </div>
+    </div>
+    {% else %}<p class="mb-0 text-muted">Pendiente.</p>{% endif %}
+</div>
+</div>
+
+<!-- 6. Clasificación de variables -->
+<div class="collapse paso" id="paso6">
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">6. Clasificación de variables</h3>
+    {% if data.bitacora %}
+    <div class="table-responsive">
+        <table class="table table-sm table-striped mb-0">
+            <thead><tr><th>Rol</th><th>Variable</th><th>Tipo estadístico</th><th>dtype original</th><th>Según pandas</th><th>dtype final</th><th>¿Coincide?</th><th>Comentario</th></tr></thead>
+            <tbody>
+                {% for c in data.clasificacion %}
+                <tr>
+                    <td><strong>{{ c.rol }}</strong></td><td><code>{{ c.variable }}</code></td><td>{{ c.tipo_estadistico }}</td>
+                    <td>{{ c.dtype_original }}</td><td>{{ c.tipo_segun_pandas }}</td><td>{{ c.dtype_final }}</td>
+                    <td>{% if c.coincide %}✅{% else %}⚠️{% endif %}</td><td class="small">{{ c.comentario }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <h4 class="h6 mt-3">Requisitos de los roles</h4>
+    <table class="table table-sm mb-0">
+        <tbody>{% for v in data.verificacion %}<tr><td>{% if v.ok %}✅{% else %}⚠️{% endif %}</td><td>{{ v.regla }}</td><td>{{ v.valor }}</td></tr>{% endfor %}</tbody>
+    </table>
+    {% else %}<p class="mb-0 text-muted">Pendiente.</p>{% endif %}
+</div>
+</div>
+
+<!-- 7. Guardado -->
+<div class="collapse paso" id="paso7">
+<div class="card shadow-sm p-4 mb-4">
+    <h3 class="h5">7. Guardado</h3>
+    {% if data.export %}
+    <p class="mb-2"><code>df_pob</code> exportada a <code>{{ data.export.ruta }}</code> ({{ data.n_final }} filas).</p>
+    <a class="btn btn-outline-primary btn-sm" href="{% url 'descargar_df_pob' data.export.nombre %}">Descargar CSV</a>
+    {% else %}
+    <p class="mb-0 text-muted">Todavía no se exportó: elegí los roles y tocá «Armar tabla».</p>
+    {% endif %}
+</div>
+</div>
+</div>
+<!-- Fin de la sección anterior -->
+{% endwith %}
+
+{{ data.valores_por_columna|json_script:"valoresColumnas" }}
+{{ data.form.b_exito|json_script:"bExitoGuardado" }}
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    // 'Dimensiones' modal: the file is read only when the button is clicked.
+    const modal = document.getElementById('modalDimensiones');
+    if (!modal) return;
+    const cuerpo = document.getElementById('modalDimensionesCuerpo');
+    let pedido = null;
+    modal.addEventListener('show.bs.modal', async (e) => {
+        const boton = e.relatedTarget;
+        if (!boton || !boton.dataset.archivo) return;
+        const archivo = boton.dataset.archivo;
+        pedido = archivo;
+        cuerpo.textContent = 'Cargando…';
+        try {
+            const resp = await fetch(modal.dataset.url + '?archivo=' + encodeURIComponent(archivo));
+            const texto = await resp.text();
+            if (pedido !== archivo) return;
+            if (resp.status === 404) cuerpo.textContent = 'No se encontró el archivo.';
+            else cuerpo.innerHTML = texto;
+        } catch (err) {
+            if (pedido === archivo) cuerpo.textContent = 'No se pudo cargar la información.';
+        }
+    });
+})();
+(function () {
+    // Pagination and search replace only the work-table card: no page reload, no scroll jump.
+    async function cargarTabla(url) {
+        const card = document.getElementById('cardTablaTrabajo');
+        if (!card) { window.location.href = url; return; }
+        try {
+            const resp = await fetch(url, { headers: { 'X-Requested-With': 'fetch' } });
+            const doc = new DOMParser().parseFromString(await resp.text(), 'text/html');
+            const nueva = doc.getElementById('cardTablaTrabajo');
+            if (!nueva) { window.location.href = url; return; }
+            card.replaceWith(nueva);
+            history.replaceState(null, '', url);
+        } catch (e) {
+            window.location.href = url;
+        }
+    }
+    document.addEventListener('click', (e) => {
+        const link = e.target.closest('#cardTablaTrabajo .page-link[href], #btnLimpiarFiltro');
+        if (!link || link.closest('.disabled')) return;
+        e.preventDefault();
+        cargarTabla(link.href);
+    });
+    document.addEventListener('submit', (e) => {
+        if (e.target.id !== 'formFiltroTabla') return;
+        e.preventDefault();
+        const datos = new URLSearchParams(new FormData(e.target));
+        cargarTabla(e.target.action + '?' + datos.toString());
+    });
+})();
+(function () {
+    const formTabla = document.getElementById('formArmarTabla');
+    if (formTabla) formTabla.addEventListener('submit', (e) => {
+        if (!formTabla.querySelector('input[name="columnas"]:checked')) {
+            e.preventDefault();
+            alert('Elegí al menos una columna.');
+        }
+    });
+})();
+(function () {
+    // Roles modal: at least one role (same check as the server); Cancelar discards unsaved changes.
+    // A column may fill several roles.
+    const formRoles = document.getElementById('formAsignarRoles');
+    if (!formRoles) return;
+    formRoles.addEventListener('submit', (e) => {
+        const usados = Array.from(formRoles.querySelectorAll('select')).map(s => s.value).filter(v => v);
+        if (!usados.length) {
+            e.preventDefault();
+            alert('Elegí al menos una columna para algún rol.');
+        }
+    });
+    const modalRoles = document.getElementById('modalAsignarRoles');
+    if (modalRoles) modalRoles.addEventListener('hidden.bs.modal', () => formRoles.reset());
+})();
+(function () {
+    const pasos = () => document.querySelectorAll('.collapse.paso');
+    const verTodo = document.getElementById('btnVerTodo');
+    const ocultarTodo = document.getElementById('btnOcultarTodo');
+    if (verTodo) verTodo.addEventListener('click', () => pasos().forEach(p => bootstrap.Collapse.getOrCreateInstance(p).show()));
+    if (ocultarTodo) ocultarTodo.addEventListener('click', () => pasos().forEach(p => bootstrap.Collapse.getOrCreateInstance(p).hide()));
+
+    const datos = document.getElementById('valoresColumnas');
+    if (!datos) return;
+    const valores = JSON.parse(datos.textContent);
+    const bGuardado = JSON.parse(document.getElementById('bExitoGuardado').textContent);
+    const selB = document.getElementById('rol_B');
+    const selO = document.getElementById('rol_O');
+    const listaB = document.getElementById('b_exito');
+    const ordenO = document.getElementById('o_orden');
+
+    function llenarB(preseleccion) {
+        listaB.innerHTML = '';
+        (valores[selB.value] || []).forEach(v => listaB.add(new Option(v, v, false, preseleccion.includes(v))));
+    }
+    function llenarO() {
+        ordenO.value = (valores[selO.value] || []).join('\n');
+    }
+
+    llenarB(bGuardado);
+    if (!ordenO.value.trim()) llenarO();
+    selB.addEventListener('change', () => llenarB([]));
+    selO.addEventListener('change', llenarO);
+})();
+</script>
+{% endblock %}

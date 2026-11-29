@@ -2,6 +2,8 @@
 tpi_estadistica_django/
 ├── manage.py
 ├── requirements.txt
+├── funciones.py                   <-- Funciones propias del TFI (Parte 1: preparar, calidad, roles)
+├── datos/                         <-- df_pob exportada por el Módulo 1 (<base>_df_pob.csv)
 ├── core/
 │   ├── settings.py
 │   └── urls.py
@@ -9,7 +11,7 @@ tpi_estadistica_django/
     ├── services/                  <-- Lógica pura de Python/Pandas por unidad
     │   ├── __init__.py
     │   ├── data_loader.py         <-- Carga única y caché/sesión del CSV
-    │   ├── unidad1_auditoria.py   <-- TP 1: Estructuras nativas, nulos, duplicados, rangos
+    │   ├── modulo1_preparacion.py <-- Módulo 1 · Preparación: inspección, roles, calidad, preparar(df), export
     │   ├── unidad2_descriptiva.py <-- TP 2: Posición, dispersión, asimetría, outliers, datos p/ gráficos
     │   ├── unidad3_combinatoria.py<-- TP 3: Permutaciones, variaciones y combinaciones sobre el dataset
     │   ├── unidad4_bayes.py       <-- TP 4: Probabilidad condicional y Clasificador Naive Bayes propio
@@ -20,7 +22,7 @@ tpi_estadistica_django/
     │   └── analisis/
     │       ├── base.html          <-- Navbar Bootstrap 5 + Formulario global de carga CSV
     │       ├── dashboard.html     <-- Resumen general + Diccionario de variables
-    │       ├── unidad1.html
+    │       ├── modulo1.html
     │       ├── unidad2.html
     │       ├── unidad3.html
     │       ├── unidad4.html
