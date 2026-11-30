@@ -40,12 +40,12 @@
                         </form>
                         {% endif %}
                         <button type="button" class="btn btn-outline-secondary btn-sm" data-archivo="{{ ds }}"
-                                data-bs-toggle="modal" data-bs-target="#modalDimensiones">Dimensiones</button>
+                                data-bs-toggle="modal" data-bs-target="#modalDimensiones">Info</button>
                         <form action="{% url 'eliminar_dataset' %}" method="POST" class="d-inline mb-0"
                               onsubmit="return confirm('¿Eliminar {{ ds|escapejs }}? Esta acción no se puede deshacer.');">
                             {% csrf_token %}
                             <input type="hidden" name="dataset_nombre" value="{{ ds }}">
-                            <button class="btn btn-outline-danger btn-sm" type="submit">Eliminar</button>
+                            <button class="btn btn-cancelar" type="submit">Eliminar</button>
                         </form>
                     </td>
                 </tr>
@@ -64,7 +64,7 @@
     <div class="modal-dialog modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title" id="modalDimensionesTitulo">Dimensiones</h5>
+                <h5 class="modal-title" id="modalDimensionesTitulo">Info</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body" id="modalDimensionesCuerpo"></div>
@@ -74,6 +74,27 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="modalReferencia" tabindex="-1" aria-labelledby="modalReferenciaTitulo" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalReferenciaTitulo">Escoger columna de referencia</h5>
+                <button type="button" class="btn-close" data-bs-toggle="modal" data-bs-target="#modalDimensiones" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small mb-2">Marcá las columnas con las que se comparan los registros duplicados.
+                    Podés marcar más de una: se comparan juntas (clave compuesta).</p>
+                <div id="listaReferencia" style="max-height: 320px; overflow-y: auto;"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-cancelar" data-bs-toggle="modal" data-bs-target="#modalDimensiones">Cancelar</button>
+                <button type="button" class="btn btn-primary" id="btnAceptarReferencia">Aceptar</button>
+            </div>
+        </div>
+    </div>
+</div>
+<!-- Fin modal referencia -->
 {% endif %}
 
 {% if data %}
@@ -88,7 +109,7 @@
             <form method="POST" action="{% url 'eliminar_tabla_modulo1' %}" class="mb-0"
                   onsubmit="return confirm('¿Seguro que querés eliminar la tabla de trabajo? El archivo no se borra.');">
                 {% csrf_token %}
-                <button type="submit" class="btn btn-outline-danger btn-sm">Eliminar</button>
+                <button type="submit" class="btn btn-cancelar">Eliminar</button>
             </form>
         </div>
     </div>
@@ -120,7 +141,7 @@
         <div class="table-responsive" style="max-height: 420px; overflow: auto;">
             <table class="table table-sm table-striped table-hover align-middle mb-0 text-start" id="tablaTrabajo">
                 <thead class="table-light" style="position: sticky; top: 0;">
-                    <tr>{% for c in tabla_columnas %}<th>{{ c }}</th>{% endfor %}</tr>
+                    <tr>{% for h in tabla_encabezados %}<th>{{ h.columna }}{% if h.descripcion %}<br><small class="text-muted fw-normal">{{ h.descripcion }}</small>{% endif %}</th>{% endfor %}</tr>
                 </thead>
                 <tbody>
                     {% for fila in tabla_filas %}
@@ -158,34 +179,199 @@
 </div>
 {% endif %}
 
-<!-- Roles sobre la tabla de trabajo -->
 {% if tabla_columnas %}
-{% if tiene_roles %}
-<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardRolesAsignados">
-    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
-        <h3 class="h5 mb-0 fw-normal">Roles asignados</h3>
-        <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline-primary btn-sm" id="btnEditarRoles" data-bs-toggle="modal" data-bs-target="#modalAsignarRoles">Editar roles</button>
-            <form method="POST" action="{% url 'eliminar_roles_modulo1' %}" class="mb-0"
-                  onsubmit="return confirm('¿Seguro que querés eliminar los roles asignados? Tu tabla no se borra.');">
-                {% csrf_token %}
-                <button type="submit" class="btn btn-outline-danger btn-sm">Eliminar</button>
-            </form>
-        </div>
+<!-- Registros: vacíos de las columnas elegidas (informativo) -->
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardRegistros">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Registros</h3>
     </div>
     <div class="card-body p-4" style="min-width: 0;">
+        <p class="small text-muted mb-2">Datos nulos o vacíos en las columnas de tu tabla de trabajo, sobre los {{ tabla_info.total_archivo }} registros del archivo. El archivo original no se modifica.</p>
         <div class="table-responsive">
-            <table class="table table-sm align-middle mb-0 text-start" id="tablaRoles">
+            <table class="table table-sm align-middle mb-0 text-start" id="tablaRegistros">
                 <thead class="table-light">
-                    <tr><th style="width: 60px;">Rol</th><th>Tipo</th><th>Uso en el TFI</th><th>Columna elegida</th></tr>
+                    <tr><th>Columna</th><th class="text-end">Nulos o vacíos</th><th class="text-end">%</th></tr>
                 </thead>
                 <tbody>
-                    {% for r in roles_tabla %}
+                    {% for v in tabla_vacios %}
                     <tr>
-                        <td><strong>{{ r.rol }}</strong></td>
-                        <td class="small">{{ r.tipo }}</td>
-                        <td class="small">{{ r.uso }}</td>
-                        {% if r.columna %}<td>{{ r.columna }}</td>{% else %}<td class="text-muted small">Sin asignar</td>{% endif %}
+                        <td>{{ v.columna }}</td>
+                        <td class="text-end">{{ v.vacios }}</td>
+                        <td class="text-end">{{ v.pct }} %</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% with l=limpieza %}
+        <div id="limpiezaRegistros">
+            {% if l.completado %}
+            <p class="small text-muted mt-2 mb-0">Vacíos completados con S/N (texto) y - (números).</p>
+            {% elif l.hay_vacios %}
+            <form method="POST" action="{% url 'completar_sn_modulo1' %}" class="mt-2 mb-0">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-sm btn-outline-primary">Completar con S/N</button>
+            </form>
+            {% endif %}
+
+            <h4 class="h6 mt-4">Filas repetidas</h4>
+            {% if not l.identificadores %}
+            <p class="small text-muted mb-0">Marcá una columna como Identificador en Clasificación de variables para buscar filas repetidas.</p>
+            {% elif l.ocultas or l.repetidas %}
+            <form method="POST" action="{% url 'ocultar_repetidas_modulo1' %}" class="d-flex flex-wrap align-items-center gap-2 mb-0">
+                {% csrf_token %}
+                <span class="small">{{ l.repetidas }} fila{{ l.repetidas|pluralize }} repetida{{ l.repetidas|pluralize }}{% if l.ocultas %} oculta{{ l.repetidas|pluralize }}{% endif %} según {{ l.identificadores|join:", " }}.</span>
+                <button type="submit" class="btn btn-sm btn-outline-primary">{% if l.ocultas %}Mostrar filas repetidas{% else %}Ocultar filas repetidas{% endif %}</button>
+            </form>
+            {% else %}
+            <p class="small text-muted mb-0">Sin filas repetidas según {{ l.identificadores|join:", " }}.</p>
+            {% endif %}
+        </div>
+        {% endwith %}
+
+        {% with reg=registros %}
+        <form method="POST" action="{% url 'guardar_registros_modulo1' %}" id="formRegistros" class="mb-0">
+            {% csrf_token %}
+
+            <!-- Guía §11: validación entre columnas -->
+            <h4 class="h6 mt-4">Validación entre columnas</h4>
+            {% if reg.columnas_numericas %}
+            <p class="small text-muted mb-2">Escribí la regla que tiene que cumplirse: columna A, operador, columna B + ajuste.
+                Ej.: antiguedad &lt;= edad + (-18). Para borrar una regla, dejá las columnas vacías.</p>
+            {% for r in reg.reglas %}
+            <div class="row g-2 align-items-center mb-2">
+                <div class="col-12 col-md-3">
+                    <select class="form-select form-select-sm" name="regla_a" aria-label="Columna A">
+                        <option value="">— columna —</option>
+                        {% for c in reg.columnas_numericas %}<option value="{{ c }}"{% if c == r.a %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <select class="form-select form-select-sm" name="regla_op" aria-label="Operador">
+                        {% for o in reg.operadores %}<option value="{{ o }}"{% if o == r.op %} selected{% endif %}>{{ o }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-12 col-md-3">
+                    <select class="form-select form-select-sm" name="regla_b" aria-label="Columna B">
+                        <option value="">— columna —</option>
+                        {% for c in reg.columnas_numericas %}<option value="{{ c }}"{% if c == r.b %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto small">+</div>
+                <div class="col-auto">
+                    <input class="form-control form-control-sm" type="text" inputmode="decimal" name="regla_ajuste" value="{{ r.ajuste }}" placeholder="0" style="width: 100px;" aria-label="Ajuste">
+                </div>
+                <div class="col-auto small">Incumplen: <strong>{{ r.n }}</strong></div>
+                {% if r.n %}<div class="col-auto"><button type="button" class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="collapse" data-bs-target="#verRegla{{ forloop.counter }}">Ver</button></div>{% endif %}
+            </div>
+            {% if r.n %}
+            <div class="collapse mb-2" id="verRegla{{ forloop.counter }}">
+                <p class="small fw-semibold mb-1">No cumplen {{ r.texto }}</p>
+                <div class="table-responsive" style="max-height: 320px; overflow: auto;">
+                <table class="table table-sm table-striped mb-0 text-start">
+                    <thead class="table-light"><tr>{% for c in r.detalle.columnas %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+                    <tbody>{% for fila in r.detalle.filas %}<tr>{% for v in fila %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+                </table>
+            </div>
+            {% if r.detalle.total > r.detalle.mostradas %}<p class="small text-muted mt-1 mb-0">Se muestran {{ r.detalle.mostradas }} de {{ r.detalle.total }}.</p>{% endif %}
+            </div>
+            {% endif %}
+            {% endfor %}
+            <div class="row g-2 align-items-center mb-2">
+                <div class="col-12 col-md-3">
+                    <select class="form-select form-select-sm" name="regla_a" aria-label="Columna A">
+                        <option value="">— columna —</option>
+                        {% for c in reg.columnas_numericas %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <select class="form-select form-select-sm" name="regla_op" aria-label="Operador">
+                        {% for o in reg.operadores %}<option value="{{ o }}">{{ o }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-12 col-md-3">
+                    <select class="form-select form-select-sm" name="regla_b" aria-label="Columna B">
+                        <option value="">— columna —</option>
+                        {% for c in reg.columnas_numericas %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-auto small">+</div>
+                <div class="col-auto">
+                    <input class="form-control form-control-sm" type="text" inputmode="decimal" name="regla_ajuste" value="" placeholder="0" style="width: 100px;" aria-label="Ajuste">
+                </div>
+            </div>
+            {% else %}
+            <p class="small text-muted mb-0">Hacen falta columnas numéricas en tu tabla.</p>
+            {% endif %}
+
+            <div class="d-flex justify-content-end mt-3">
+                <button type="submit" class="btn btn-primary px-4">Guardar</button>
+            </div>
+        </form>
+        {% endwith %}
+    </div>
+</div>
+
+<!-- Guía §10: categorías inconsistentes -->
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardCategorias">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Categorías inconsistentes</h3>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        {% for cat in registros.categorias %}
+        <div class="small mb-2">
+            <p class="mb-1"><strong>{{ cat.columna }}</strong>: Python ve {{ cat.python }} categorías; conceptualmente son {{ cat.conceptuales }}.</p>
+            {% for grupo in cat.grupos %}
+            <p class="mb-1 ms-3">«{{ grupo.normalizada }}» está escrita de {{ grupo.variantes|length }} formas ({{ grupo.n }} registros):
+                {% for v in grupo.variantes %}<code>«{{ v }}»</code>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+            {% empty %}
+            <p class="mb-1 ms-3 text-muted">Sin inconsistencias.</p>
+            {% endfor %}
+        </div>
+        {% empty %}
+        <p class="small text-muted mb-0">No hay columnas de texto en tu tabla.</p>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Clasificación de variables (consigna 6): tipo computacional vs. tipo estadístico -->
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardClasificacion">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Clasificación de variables</h3>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        <p class="small mb-1"><strong>Tipo computacional:</strong> cómo guarda pandas cada columna
+            (<code>int64</code> = número entero, <code>float64</code> = número con decimales, <code>object</code> = texto).</p>
+        <p class="small mb-3"><strong>Tipo estadístico:</strong> qué significa la columna y qué cuentas tienen sentido con ella.
+            Que una columna tenga números no la hace cuantitativa: un identificador puede guardarse como número y seguir siendo solo una etiqueta.</p>
+        <div class="table-responsive mb-3">
+            <table class="table table-sm align-middle mb-0 text-start" id="tablaReferenciaTipos">
+                <thead class="table-light"><tr><th>Tipo estadístico</th><th>Qué es</th><th>Sugeridas de tu tabla</th></tr></thead>
+                <tbody>
+                    {% for s in registros.sugerencias %}
+                    <tr><td>{{ s.tipo }}</td><td class="small">{{ s.que_es }}</td>
+                        {% if s.columnas %}<td class="small">{{ s.columnas|join:", " }}</td>{% else %}<td class="small text-muted">—</td>{% endif %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 text-start" id="tablaClasificacion">
+                <thead class="table-light">
+                    <tr><th>Columna</th><th>Tipo en pandas</th><th>Tipo estadístico</th><th class="text-end" style="width: 110px;"></th></tr>
+                </thead>
+                <tbody>
+                    {% for t in registros.tipos %}
+                    <tr>
+                        <td>{{ t.columna }}</td>
+                        <td class="small text-muted">{{ t.dtype }}</td>
+                        <td><span class="me-2">{% if t.tipos %}{{ t.tipos|join:", " }}{% else %}—{% endif %}</span></td>
+                        <td class="text-end">
+                            <button type="button" class="btn btn-outline-primary btn-sm py-0" data-bs-toggle="modal"
+                                    data-bs-target="#modalTipos" data-columna="{{ t.columna }}" data-dtype="{{ t.dtype }}"
+                                    data-actuales="{{ t.tipos|join:'|' }}" data-permitidos="{{ t.permitidos_json }}">Escoger</button>
+                        </td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -193,12 +379,29 @@
         </div>
     </div>
 </div>
-{% else %}
-<div class="mb-4">
-    <button type="button" class="btn btn-primary px-4" id="btnAsignarRoles" data-bs-toggle="modal" data-bs-target="#modalAsignarRoles">Parametrizar</button>
+{% endif %}
+
+<div class="modal fade" id="modalTipos" tabindex="-1" aria-labelledby="modalTiposTitulo" aria-hidden="true">
+    <div class="modal-dialog">
+        <form class="modal-content" method="POST" action="{% url 'guardar_clasificacion_modulo1' %}" id="formTipos">
+            {% csrf_token %}
+            <input type="hidden" name="columna" id="tiposColumna">
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalTiposTitulo">Tipo estadístico</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small mb-2" id="tiposAyuda"></p>
+                <div id="listaTipos"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-cancelar" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Aceptar</button>
+            </div>
+        </form>
+    </div>
 </div>
-{% endif %}
-{% endif %}
+<!-- Fin modal tipos -->
 
 <div class="modal fade" id="modalArmarTabla" tabindex="-1" aria-labelledby="modalArmarTablaTitulo" aria-hidden="true">
     <div class="modal-dialog modal-dialog-scrollable modal-lg">
@@ -211,7 +414,7 @@
             <div class="modal-body">
                 <p class="small text-muted">Elegí las columnas con las que vas a trabajar.</p>
                 <table class="table table-sm align-middle">
-                    <thead><tr><th style="width: 40px;"></th><th>Columna</th><th>Tipo</th><th class="text-end">Vacíos</th></tr></thead>
+                    <thead><tr><th style="width: 40px;"></th><th>Columna</th><th>Tipo</th><th class="text-end">Vacíos</th><th>Qué es</th></tr></thead>
                     <tbody>
                         {% for c in insp.dtypes %}
                         <tr>
@@ -219,6 +422,9 @@
                             <td><label for="col{{ forloop.counter }}">{{ c.columna }}</label></td>
                             <td class="small text-muted">{{ c.dtype }}</td>
                             <td class="small text-end">{{ c.nulos }}</td>
+                            <td><input type="hidden" name="desc_columna" value="{{ c.columna }}">
+                                <input class="form-control form-control-sm" type="text" name="descripcion" value="{{ c.descripcion }}"
+                                       placeholder="Ej.: código de oficina" aria-label="Qué es {{ c.columna }}"></td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -231,57 +437,12 @@
                 </div>
             </div>
             <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="button" class="btn btn-cancelar" data-bs-dismiss="modal">Cancelar</button>
                 <button type="submit" class="btn btn-primary">Aceptar</button>
             </div>
         </form>
     </div>
 </div>
-
-{% if tabla_columnas %}
-<div class="modal fade" id="modalAsignarRoles" tabindex="-1" aria-labelledby="modalAsignarRolesTitulo" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-scrollable modal-lg">
-        <form class="modal-content" method="POST" action="{% url 'asignar_roles_modulo1' %}" id="formAsignarRoles">
-            {% csrf_token %}
-            <div class="modal-header">
-                <h5 class="modal-title" id="modalAsignarRolesTitulo">Asignar roles</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
-            </div>
-            <div class="modal-body">
-                <p class="small text-muted mb-1">Elegí qué columna de tu tabla cumple cada papel.</p>
-                <p class="small text-muted">Es opcional: asigná ahora los que puedas; el resto lo completás cuando lo necesites en los módulos siguientes.</p>
-                <div class="row g-3">
-                    {% for r in roles_tabla %}
-                    <div class="col-12 col-md-6">
-                        <div class="border rounded p-3 h-100">
-                            <label class="visually-hidden" for="asignar_{{ r.rol }}">Columna para el rol {{ r.rol }}</label>
-                            <select class="form-select" name="asignar_{{ r.rol }}" id="asignar_{{ r.rol }}">
-                                <option value="">— elegir —</option>
-                                {% for c in tabla_columnas %}
-                                <option value="{{ c }}"{% if c == r.columna %} selected{% endif %}>{{ c }}</option>
-                                {% endfor %}
-                            </select>
-                            <div class="small mt-2">
-                                <p class="mb-1"><span class="badge bg-primary me-1">{{ r.rol }}</span> <strong>{{ r.tipo }}</strong></p>
-                                <p class="mb-2"><span class="fw-semibold">Uso en el TFI:</span> {{ r.uso }}</p>
-                                <p class="mb-1">{{ r.explicacion }}</p>
-                                <p class="mb-1 fw-semibold">{{ r.elegi }}</p>
-                                <p class="mb-1"><span class="fw-semibold">Para qué:</span> {{ r.para }}{% if r.nota %} {{ r.nota }}{% endif %}</p>
-                                <p class="mb-0 text-muted">Ej.: {{ r.ejemplo }}</p>
-                            </div>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                <button type="submit" class="btn btn-primary">Aceptar</button>
-            </div>
-        </form>
-    </div>
-</div>
-{% endif %}
 
 <!-- Sección anterior (oculta, se conserva sin cambios) -->
 <div id="seccionAnterior" class="d-none">
@@ -595,15 +756,61 @@
     const modal = document.getElementById('modalDimensiones');
     if (!modal) return;
     const cuerpo = document.getElementById('modalDimensionesCuerpo');
+    const modalRef = document.getElementById('modalReferencia');
+    const listaRef = document.getElementById('listaReferencia');
     let pedido = null;
+    let archivoActual = null;
+    let referencia = [];
+    // 'Escoger columna de referencia': one checkbox per column, the current key already checked.
+    modalRef.addEventListener('show.bs.modal', (e) => {
+        const boton = e.relatedTarget;
+        if (!boton || !boton.dataset.columnas) return;
+        const actual = JSON.parse(boton.dataset.actual || '[]');
+        listaRef.innerHTML = '';
+        JSON.parse(boton.dataset.columnas).forEach((c, i) => {
+            const div = document.createElement('div');
+            div.className = 'form-check';
+            const input = document.createElement('input');
+            input.className = 'form-check-input';
+            input.type = 'checkbox';
+            input.value = c;
+            input.id = 'ref' + i;
+            input.checked = actual.includes(c);
+            const label = document.createElement('label');
+            label.className = 'form-check-label';
+            label.htmlFor = input.id;
+            label.textContent = c;
+            div.append(input, label);
+            listaRef.appendChild(div);
+        });
+    });
+    // Aceptar: count duplicates by the checked columns. Cancelar: back to Info without changes.
+    // Bootstrap's data-bs-toggle runs before page listeners, so Aceptar switches modals by hand.
+    document.getElementById('btnAceptarReferencia').addEventListener('click', () => {
+        const marcadas = Array.from(listaRef.querySelectorAll('input:checked')).map(i => i.value);
+        if (!marcadas.length) {
+            alert('Marcá al menos una columna.');
+            return;
+        }
+        referencia = marcadas;
+        modalRef.addEventListener('hidden.bs.modal', () => bootstrap.Modal.getOrCreateInstance(modal).show(),
+                                  { once: true });
+        bootstrap.Modal.getOrCreateInstance(modalRef).hide();
+    });
     modal.addEventListener('show.bs.modal', async (e) => {
         const boton = e.relatedTarget;
-        if (!boton || !boton.dataset.archivo) return;
-        const archivo = boton.dataset.archivo;
+        if (boton && boton.dataset.archivo) {
+            archivoActual = boton.dataset.archivo;
+            referencia = [];
+        }
+        if (!archivoActual) return;
+        const archivo = archivoActual;
         pedido = archivo;
         cuerpo.textContent = 'Cargando…';
         try {
-            const resp = await fetch(modal.dataset.url + '?archivo=' + encodeURIComponent(archivo));
+            const url = modal.dataset.url + '?archivo=' + encodeURIComponent(archivo)
+                + referencia.map(c => '&referencia=' + encodeURIComponent(c)).join('');
+            const resp = await fetch(url);
             const texto = await resp.text();
             if (pedido !== archivo) return;
             if (resp.status === 404) cuerpo.textContent = 'No se encontró el archivo.';
@@ -643,6 +850,74 @@
     });
 })();
 (function () {
+    // 'Escoger' in Clasificación de variables: one checkbox per type; types the pandas dtype does not
+    // allow are disabled (the server checks it again).
+    const modalTipos = document.getElementById('modalTipos');
+    if (!modalTipos) return;
+    const TIPOS = ['Identificador', 'Cualitativa nominal', 'Cualitativa ordinal',
+                   'Cuantitativa discreta', 'Cuantitativa continua'];
+    const lista = document.getElementById('listaTipos');
+    modalTipos.addEventListener('show.bs.modal', (e) => {
+        const boton = e.relatedTarget;
+        if (!boton || !boton.dataset.columna) return;
+        const actuales = boton.dataset.actuales ? boton.dataset.actuales.split('|') : [];
+        const permitidos = JSON.parse(boton.dataset.permitidos);
+        document.getElementById('tiposColumna').value = boton.dataset.columna;
+        document.getElementById('modalTiposTitulo').textContent = 'Tipo estadístico — ' + boton.dataset.columna;
+        document.getElementById('tiposAyuda').textContent = 'Tipo en pandas: ' + boton.dataset.dtype
+            + '. Podés marcar más de uno; los que no corresponden a ese tipo de dato están deshabilitados.';
+        lista.innerHTML = '';
+        TIPOS.forEach((t, i) => {
+            const div = document.createElement('div');
+            div.className = 'form-check';
+            const input = document.createElement('input');
+            input.className = 'form-check-input';
+            input.type = 'checkbox';
+            input.name = 'tipo_estadistico';
+            input.value = t;
+            input.id = 'tipo' + i;
+            input.checked = actuales.includes(t);
+            input.disabled = !permitidos.includes(t);
+            const label = document.createElement('label');
+            label.className = 'form-check-label' + (input.disabled ? ' text-muted' : '');
+            label.htmlFor = input.id;
+            label.textContent = t + (input.disabled ? ' (no corresponde)' : '');
+            div.append(input, label);
+            lista.appendChild(div);
+        });
+    });
+})();
+(function () {
+    // Saving in 'Escoger' (Clasificación) or 'Guardar' (Registros) reloads the page: the element you
+    // used goes back to the same place on screen (messages added at the top would shift a plain scrollY).
+    const CLAVE = 'modulo1Scroll';
+    const guardado = sessionStorage.getItem(CLAVE);
+    if (guardado !== null) {
+        sessionStorage.removeItem(CLAVE);
+        const { selector, top } = JSON.parse(guardado);
+        const ubicar = () => {
+            const el = document.querySelector(selector);
+            // 'instant': Bootstrap turns on smooth scrolling, which would animate the jump
+            if (el) window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - top, behavior: 'instant' });
+        };
+        ubicar();
+        window.addEventListener('load', ubicar);  // again once fonts and styles finished the layout
+    }
+    const recordar = (selector) => {
+        const el = document.querySelector(selector);
+        if (el) sessionStorage.setItem(CLAVE, JSON.stringify({ selector, top: el.getBoundingClientRect().top }));
+    };
+    const formTipos = document.getElementById('formTipos');
+    if (formTipos) formTipos.addEventListener('submit', () => {
+        const col = document.getElementById('tiposColumna').value;
+        recordar('#tablaClasificacion button[data-columna="' + CSS.escape(col) + '"]');
+    });
+    const formRegistros = document.getElementById('formRegistros');
+    if (formRegistros) formRegistros.addEventListener('submit', (e) => {
+        recordar(e.submitter && e.submitter.id ? '#' + CSS.escape(e.submitter.id) : '#formRegistros');
+    });
+})();
+(function () {
     const formTabla = document.getElementById('formArmarTabla');
     if (formTabla) formTabla.addEventListener('submit', (e) => {
         if (!formTabla.querySelector('input[name="columnas"]:checked')) {
@@ -650,21 +925,6 @@
             alert('Elegí al menos una columna.');
         }
     });
-})();
-(function () {
-    // Roles modal: at least one role (same check as the server); Cancelar discards unsaved changes.
-    // A column may fill several roles.
-    const formRoles = document.getElementById('formAsignarRoles');
-    if (!formRoles) return;
-    formRoles.addEventListener('submit', (e) => {
-        const usados = Array.from(formRoles.querySelectorAll('select')).map(s => s.value).filter(v => v);
-        if (!usados.length) {
-            e.preventDefault();
-            alert('Elegí al menos una columna para algún rol.');
-        }
-    });
-    const modalRoles = document.getElementById('modalAsignarRoles');
-    if (modalRoles) modalRoles.addEventListener('hidden.bs.modal', () => formRoles.reset());
 })();
 (function () {
     const pasos = () => document.querySelectorAll('.collapse.paso');

@@ -1,10 +1,16 @@
+import json
+import re
+import math
+from itertools import zip_longest
+
+import pandas as pd
 from django.shortcuts import render, redirect
 from django.contrib import messages
 from urllib.parse import urlencode
 from django.http import FileResponse, Http404, HttpResponse
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_POST
-from .services.data_loader import guardar_dataset, eliminar_dataset as borrar_dataset, obtener_df_filtrado, leer_archivo_con_meta, dataset_activo, listar_datasets, EXTENSIONES
+from .services.data_loader import guardar_dataset, eliminar_dataset as borrar_dataset, obtener_df_filtrado, leer_archivo_con_meta, dataset_activo, listar_datasets, EXTENSIONES, ajustes_limpieza, aplicar_limpieza
 from .services import modulo1_preparacion
 from .services.unidad2_descriptiva import procesar_unidad2
 from .services.unidad3_combinatoria import procesar_unidad3
@@ -13,6 +19,7 @@ from .services.unidad5_discretas import procesar_unidad5
 from .services.unidad6_tcl import procesar_unidad6
 from .services.unidad7_inferencia import procesar_unidad7
 from .services.comparador import comparar_datasets
+import funciones as fn
 
 def subir_dataset(request):
     if request.method == 'POST' and request.FILES.getlist('archivo_csv'):
@@ -84,9 +91,62 @@ def vista_modulo1(request):
         return redirect('modulo1')
 
     ctx['data'] = modulo1_preparacion.procesar_modulo1(df, meta, activo, configs.get(activo))
+    ajustes = ajustes_limpieza(request, activo)
+    original, df = df, aplicar_limpieza(df, ajustes)
     ctx.update(_tabla_armada(request, df, activo))
-    ctx.update(_roles_asignados(request, activo, ctx.get('tabla_columnas', [])))
+    descripciones = ctx['tabla_sel'].get('descripciones', {})
+    for d in ctx['data']['inspeccion']['dtypes']:
+        d['descripcion'] = descripciones.get(d['columna'], '')
+    if ctx.get('tabla_columnas'):
+        ctx['registros'] = _registros(request, df, activo, ctx['tabla_columnas'])
+        ctx['limpieza'] = _limpieza(original, ajustes, ctx['tabla_vacios'])
     return render(request, 'analisis/modulo1.html', ctx)
+
+def _leer_activo(request):
+    """Active file as Módulo 1 sees it: read from disk with the chosen cleaning applied in memory."""
+    activo, _ = dataset_activo(request)
+    df, _meta = leer_archivo_con_meta(activo)
+    if df is not None:
+        df = aplicar_limpieza(df, ajustes_limpieza(request, activo))
+    return activo, df
+
+def _limpieza(original, ajustes, vacios):
+    """State of the 'Ocultar filas repetidas' and 'Completar con S/N' buttons."""
+    ids = [c for c in ajustes['identificadores'] if c in original.columns]
+    return {'identificadores': ids,
+            'repetidas': int(fn.filas_repetidas(original, ids).sum()) if ids else 0,
+            'ocultas': ajustes['ocultar_repetidas'] and bool(ids),
+            'completado': ajustes['completar_sn'],
+            'hay_vacios': any(v['vacios'] for v in vacios)}
+
+def _guardar_limpieza(request, activo, clave, valor):
+    limpieza = request.session.get('limpieza_modulo1', {})
+    limpieza[activo] = {**(limpieza.get(activo) or {}), clave: valor}
+    request.session['limpieza_modulo1'] = limpieza
+
+@require_POST
+def ocultar_repetidas_modulo1(request):
+    """Toggle hiding the rows that repeat an identifier (they leave the data used by every module)."""
+    activo, _ = dataset_activo(request)
+    ajustes = ajustes_limpieza(request, activo)
+    if not ajustes['identificadores']:
+        messages.error(request, 'Marcá una columna como Identificador en Clasificación de variables.')
+        return redirect('modulo1')
+    ocultar = not ajustes['ocultar_repetidas']
+    _guardar_limpieza(request, activo, 'ocultar_repetidas', ocultar)
+    messages.success(request, 'Filas repetidas ocultas.' if ocultar else 'Filas repetidas visibles otra vez.')
+    return redirect('modulo1')
+
+@require_POST
+def completar_sn_modulo1(request):
+    """Fill the empty cells of the work table: 'S/N' in text columns, '-' in numeric ones."""
+    activo, _ = dataset_activo(request)
+    if not ajustes_limpieza(request, activo)['columnas']:
+        messages.error(request, 'Primero armá tu tabla de trabajo.')
+        return redirect('modulo1')
+    _guardar_limpieza(request, activo, 'completar_sn', True)
+    messages.success(request, 'Vacíos completados con S/N (texto) y - (números).')
+    return redirect('modulo1')
 
 # Roles of the 'Asignar roles' modal. 'tipo' and 'uso' are verbatim from the TFI table;
 # the remaining keys are a plain-language expansion.
@@ -147,6 +207,15 @@ def _columnas_tabla_trabajo(request, activo, df):
     sel = request.session.get('tabla_modulo1', {}).get(activo) or {'columnas': []}
     return [c for c in sel['columnas'] if c in df.columns]
 
+def vista_parametrizar(request):
+    """'Parametrizar' module: the roles of the active file's work table (moved out of 1. Preparación)."""
+    activo, disponibles = dataset_activo(request)
+    df, _meta = leer_archivo_con_meta(activo)
+    columnas = _columnas_tabla_trabajo(request, activo, df)
+    ctx = {'dataset_activo': activo, 'datasets_disponibles': disponibles, 'tabla_columnas': columnas}
+    ctx.update(_roles_asignados(request, activo, columnas))
+    return render(request, 'analisis/parametrizar.html', ctx)
+
 @require_POST
 def asignar_roles_modulo1(request):
     activo, _ = dataset_activo(request)
@@ -154,7 +223,7 @@ def asignar_roles_modulo1(request):
     columnas = _columnas_tabla_trabajo(request, activo, df)
     if not columnas:
         messages.error(request, 'Primero armá tu tabla de trabajo.')
-        return redirect('modulo1')
+        return redirect('parametrizar')
     elegidos = {r['rol']: request.POST.get(f"asignar_{r['rol']}", '').strip() for r in ROLES_TABLA}
     usados = [c for c in elegidos.values() if c]
     ajena = next((c for c in usados if c not in columnas), None)
@@ -167,7 +236,7 @@ def asignar_roles_modulo1(request):
         roles[activo] = elegidos
         request.session['roles_modulo1'] = roles
         messages.success(request, 'Roles asignados.')
-    return redirect('modulo1')
+    return redirect('parametrizar')
 
 @require_POST
 def eliminar_roles_modulo1(request):
@@ -176,7 +245,7 @@ def eliminar_roles_modulo1(request):
     if roles.pop(activo, None) is not None:
         request.session['roles_modulo1'] = roles
         messages.success(request, 'Roles eliminados.')
-    return redirect('modulo1')
+    return redirect('parametrizar')
 
 def _tabla_armada(request, df, activo):
     """Columns/top chosen in the 'Armar tabla' modal for the active file, and the resulting table."""
@@ -184,6 +253,7 @@ def _tabla_armada(request, df, activo):
     ctx = {'tabla_sel': sel}
     cols = [c for c in sel['columnas'] if c in df.columns]
     if cols:
+        ctx['tabla_vacios'] = _vacios_por_columna(df, cols)
         base = df[cols]
         col = request.GET.get('col', '')
         q = request.GET.get('q', '').strip()
@@ -207,12 +277,254 @@ def _tabla_armada(request, df, activo):
         desde = (pagina - 1) * por_pagina
         vista = base.iloc[desde:desde + por_pagina]
         ctx['tabla_columnas'] = cols
+        descripciones = sel.get('descripciones', {})
+        ctx['tabla_encabezados'] = [{'columna': c, 'descripcion': descripciones.get(c, '')} for c in cols]
         ctx['tabla_filas'] = vista.astype(object).where(vista.notna(), '').values.tolist()
         ctx['tabla_info'] = {'total': total, 'total_archivo': len(df), 'columnas': len(cols),
                              'desde': desde + 1 if total else 0,
                              'hasta': desde + len(vista), 'pagina': pagina, 'paginas': paginas,
                              'numeros': _numeros_pagina(pagina, paginas)}
     return ctx
+
+def _vacios_por_columna(df, cols):
+    """Null or blank cells of each chosen column over the whole file (informative only)."""
+    total = len(df)
+    filas = []
+    for c in cols:
+        s = df[c]
+        vacios = s.isna() | s.astype(str).str.strip().eq('')
+        n = int(vacios.sum())
+        filas.append({'columna': c, 'vacios': n, 'pct': round(n / total * 100, 2) if total else 0.0})
+    return filas
+
+# --- Registros: Clase 2 guide steps over the work table (detect and inform only) ---
+
+TIPOS_ESTADISTICOS = ['Identificador', 'Cualitativa nominal', 'Cualitativa ordinal',
+                      'Cuantitativa discreta', 'Cuantitativa continua']
+LIMITE_VER = 20
+
+# Reference shown in 'Clasificación de variables'; each row lists the work-table columns suggested for it.
+REFERENCIA_TIPOS = [
+    {'tipo': 'Identificador',
+     'que_es': 'Etiqueta que distingue cada registro. Aunque sea un número, no se hacen cuentas con él.'},
+    {'tipo': 'Cualitativa nominal', 'que_es': 'Categorías sin orden entre sí.'},
+    {'tipo': 'Cualitativa ordinal', 'que_es': 'Categorías con un orden natural (de menor a mayor).'},
+    {'tipo': 'Cuantitativa discreta', 'que_es': 'Números que se cuentan: valores enteros, sin intermedios.'},
+    {'tipo': 'Cuantitativa continua', 'que_es': 'Números que se miden: pueden tener decimales.'},
+]
+NOMBRES_ID = {'id', 'cuil', 'cuit', 'dni', 'cuof', 'legajo', 'codigo', 'cod'}
+PATRON_FECHA = r'^\s*\d{1,4}[/-]\d{1,2}[/-]\d{1,4}'
+
+def _es_identificador(nombre):
+    return bool(set(re.split(r'[^a-z0-9]+', str(nombre).lower())) & NOMBRES_ID)
+
+def _es_fecha(serie):
+    texto = serie.dropna().astype(str)
+    return bool(len(texto)) and texto.str.match(PATRON_FECHA).mean() > 0.8
+
+def _sugerencias(df, cols):
+    """{statistical type: proposed work-table columns}. A column may fit several types
+    (edad is discrete when counted in years and continuous when measured)."""
+    sug = {r['tipo']: [] for r in REFERENCIA_TIPOS}
+    for c in cols:
+        serie = df[c]
+        if _es_identificador(c):
+            sug['Identificador'].append(c)
+        elif pd.api.types.is_bool_dtype(serie):
+            sug['Cualitativa nominal'].append(c)
+        elif pd.api.types.is_numeric_dtype(serie):
+            if pd.api.types.is_integer_dtype(serie):
+                sug['Cuantitativa discreta'].append(c)
+            sug['Cuantitativa continua'].append(c)
+            sug['Cualitativa ordinal'].append(f'{c} (agrupada en rangos)')
+        elif _es_fecha(serie):
+            # a date is a point on a time line: continuous when measuring durations, ordinal when only ordering
+            sug['Cualitativa ordinal'].append(f'{c} (fecha: para ordenar)')
+            sug['Cuantitativa continua'].append(f'{c} (fecha: para medir duraciones)')
+        else:
+            sug['Cualitativa nominal'].append(c)
+            if 3 <= serie.nunique(dropna=True) <= 10:
+                sug['Cualitativa ordinal'].append(f'{c} (si sus categorías tienen orden)')
+    if not sug['Identificador']:
+        del_archivo = [c for c in df.columns if _es_identificador(c)]
+        if del_archivo:
+            sug['Identificador'].append(f"{', '.join(del_archivo)} (en el archivo, no en tu tabla)")
+    return sug
+
+def _es_numerica(serie):
+    return pd.api.types.is_numeric_dtype(serie) and not pd.api.types.is_bool_dtype(serie)
+
+def _es_texto(serie):
+    return pd.api.types.is_object_dtype(serie) or pd.api.types.is_string_dtype(serie)
+
+def _num_texto(v):
+    """Number as typed in an input: 18.0 -> '18', 1.5 -> '1.5', None -> ''."""
+    if v is None:
+        return ''
+    return str(int(v)) if float(v).is_integer() else str(v)
+
+def _numero(texto):
+    """Parse a typed number (comma or dot as decimal mark); '' -> None; ValueError otherwise."""
+    t = (texto or '').strip().replace(',', '.')
+    if not t:
+        return None
+    v = float(t)
+    if not math.isfinite(v):
+        raise ValueError(t)
+    return v
+
+def _detalle(filas, cols):
+    """Rows for a 'Ver' table as plain lists, cut at LIMITE_VER."""
+    vista = filas[cols].head(LIMITE_VER)
+    return {'columnas': list(cols), 'filas': vista.astype(object).where(vista.notna(), '').values.tolist(),
+            'total': len(filas), 'mostradas': len(vista)}
+
+def _registros(request, df, activo, cols):
+    """Guide steps 6, 10 and 11 over the work-table columns and all the file rows.
+    Rangos (guide §9) is not part of Registros: this section is only preparation.
+    Saved settings that refer to columns no longer in the table are ignored."""
+    guardado = request.session.get('registros_modulo1', {}).get(activo) or {}
+    numericas = [c for c in cols if _es_numerica(df[c])]
+
+    tipos_guardados = guardado.get('tipos', {})
+    tipos = []
+    for c in cols:
+        elegidos = tipos_guardados.get(c) or []
+        elegidos = [elegidos] if isinstance(elegidos, str) else list(elegidos)  # older saves held one type
+        permitidos = _tipos_permitidos(df[c])
+        tipos.append({'columna': c, 'dtype': str(df[c].dtype), 'tipos': elegidos, 'permitidos': permitidos,
+                      'permitidos_json': json.dumps(permitidos, ensure_ascii=False)})
+    sugeridas = _sugerencias(df, cols)
+    sugerencias = [{**ref, 'columnas': sugeridas[ref['tipo']]} for ref in REFERENCIA_TIPOS]
+
+    categorias = []
+    for c in cols:
+        if _es_numerica(df[c]) or not _es_texto(df[c]):
+            continue
+        texto = df[c].dropna().astype(str)
+        categorias.append({'columna': c, 'python': int(texto.nunique()),
+                           'conceptuales': int(texto.map(fn.normalizar_texto).nunique()),
+                           'grupos': fn.categorias_inconsistentes(df[c])})
+
+    reglas = []
+    for r in guardado.get('reglas', []):
+        if r['a'] not in numericas or r['b'] not in numericas:
+            continue
+        filas = fn.inconsistencias_entre(df, r['a'], r['op'], r['b'], r['ajuste'])
+        texto = f"{r['a']} {r['op']} {r['b']}"
+        if r['ajuste']:
+            texto += f" + ({_num_texto(r['ajuste'])})"
+        reglas.append({'a': r['a'], 'op': r['op'], 'b': r['b'], 'ajuste': _num_texto(r['ajuste']),
+                       'texto': texto, 'n': len(filas), 'detalle': _detalle(filas, cols)})
+
+    return {'tipos': tipos, 'tipos_opciones': TIPOS_ESTADISTICOS, 'sugerencias': sugerencias, 'categorias': categorias,
+            'reglas': reglas, 'columnas_numericas': numericas, 'operadores': list(fn.OPERADORES)}
+
+def _tipos_permitidos(serie):
+    """Statistical types allowed by the pandas dtype: text can't be quantitative and a column with
+    decimals can't be discrete, an identifier or nominal codes."""
+    if pd.api.types.is_bool_dtype(serie):
+        return ['Cualitativa nominal']
+    if pd.api.types.is_numeric_dtype(serie):
+        if (serie.dropna() % 1 == 0).all():
+            return list(TIPOS_ESTADISTICOS)
+        return ['Cualitativa ordinal', 'Cuantitativa continua']
+    if _es_fecha(serie):
+        return ['Cualitativa ordinal', 'Cuantitativa continua']
+    return ['Identificador', 'Cualitativa nominal', 'Cualitativa ordinal']
+
+def _motivo_no_permitido(serie):
+    if pd.api.types.is_bool_dtype(serie):
+        return f'es verdadero/falso ({serie.dtype})'
+    if pd.api.types.is_numeric_dtype(serie):
+        return f'tiene decimales ({serie.dtype})'
+    if _es_fecha(serie):
+        return 'es una fecha'
+    return f'es texto ({serie.dtype})'
+
+def _tipos_desde_post(post, df, cols):
+    """Validate one 'Escoger' of 'Clasificación de variables': (column, [statistical types])."""
+    col = post.get('columna', '')
+    if col not in cols:
+        raise ValueError(f'La columna «{col}» no está en tu tabla de trabajo.')
+    elegidos = list(dict.fromkeys(t for t in post.getlist('tipo_estadistico') if t))
+    permitidos = _tipos_permitidos(df[col])
+    for tipo in elegidos:
+        if tipo not in TIPOS_ESTADISTICOS:
+            raise ValueError(f'El tipo «{tipo}» no es válido.')
+        if tipo not in permitidos:
+            raise ValueError(f'No se puede asignar «{tipo}» a «{col}»: {_motivo_no_permitido(df[col])}.')
+    return col, [t for t in TIPOS_ESTADISTICOS if t in elegidos]
+
+def _registros_desde_post(post, df, cols):
+    """Validate the 'Registros' form; raise ValueError with a Spanish message on the first problem."""
+    numericas = [c for c in cols if _es_numerica(df[c])]
+
+    def exigir(col, numerica=False):
+        if col not in cols:
+            raise ValueError(f'La columna «{col}» no está en tu tabla de trabajo.')
+        if numerica and col not in numericas:
+            raise ValueError(f'La columna «{col}» no es numérica.')
+
+    reglas = []
+    filas = zip_longest(post.getlist('regla_a'), post.getlist('regla_op'), post.getlist('regla_b'),
+                        post.getlist('regla_ajuste'), fillvalue='')
+    for i, (a, op, b, ajuste) in enumerate(filas, start=1):
+        a, op, b, ajuste = a.strip(), op.strip(), b.strip(), ajuste.strip()
+        if not a and not b and not ajuste:
+            continue  # empty row: no rule
+        if not a or not b:
+            raise ValueError(f'Completá las dos columnas de la regla {i}.')
+        exigir(a, numerica=True)
+        exigir(b, numerica=True)
+        if op not in fn.OPERADORES:
+            raise ValueError(f'El operador «{op}» no es válido.')
+        try:
+            valor = _numero(ajuste)
+        except ValueError:
+            raise ValueError(f'El ajuste de la regla {i} no es un número: «{ajuste}».')
+        reglas.append({'a': a, 'op': op, 'b': b, 'ajuste': valor or 0})
+
+    return {'reglas': reglas}
+
+@require_POST
+def guardar_registros_modulo1(request):
+    activo, df = _leer_activo(request)
+    columnas = _columnas_tabla_trabajo(request, activo, df)
+    if not columnas:
+        messages.error(request, 'Primero armá tu tabla de trabajo.')
+        return redirect('modulo1')
+    _guardar_en_registros(request, activo, 'Registros guardados.',
+                          lambda: _registros_desde_post(request.POST, df, columnas))
+    return redirect('modulo1')
+
+def _guardar_en_registros(request, activo, mensaje, leer):
+    """Merge the validated settings into the saved ones of the active file; other settings are kept."""
+    try:
+        nuevos = leer()
+    except ValueError as e:
+        messages.error(request, str(e))
+        return
+    registros = request.session.get('registros_modulo1', {})
+    registros[activo] = {**(registros.get(activo) or {}), **nuevos}
+    request.session['registros_modulo1'] = registros
+    messages.success(request, mensaje)
+
+@require_POST
+def guardar_clasificacion_modulo1(request):
+    activo, df = _leer_activo(request)
+    columnas = _columnas_tabla_trabajo(request, activo, df)
+    if not columnas:
+        messages.error(request, 'Primero armá tu tabla de trabajo.')
+        return redirect('modulo1')
+    def leer():
+        col, elegidos = _tipos_desde_post(request.POST, df, columnas)
+        guardado = request.session.get('registros_modulo1', {}).get(activo) or {}
+        tipos = {**guardado.get('tipos', {}), col: elegidos}
+        return {'tipos': {c: t for c, t in tipos.items() if t}}
+
+    _guardar_en_registros(request, activo, 'Clasificación guardada.', leer)
+    return redirect('modulo1')
 
 def _numeros_pagina(actual, paginas):
     """Page numbers to show: first, last and two around the current one; None marks a gap."""
@@ -242,7 +554,10 @@ def armar_tabla_modulo1(request):
         messages.error(request, 'El Top debe ser un número entero positivo.')
     else:
         tablas = request.session.get('tabla_modulo1', {})
-        tablas[activo] = {'columnas': columnas, 'top': top}
+        descripciones = {c: d.strip() for c, d in zip(request.POST.getlist('desc_columna'),
+                                                     request.POST.getlist('descripcion'))
+                         if c in columnas and d.strip()}
+        tablas[activo] = {'columnas': columnas, 'top': top, 'descripciones': descripciones}
         request.session['tabla_modulo1'] = tablas
     return redirect('modulo1')
 
@@ -256,7 +571,7 @@ def eliminar_tabla_modulo1(request):
     return redirect('modulo1')
 
 def dimensiones_modulo1(request):
-    """HTML fragment for the 'Dimensiones' modal: the original file's shape and dtypes."""
+    """HTML fragment for the 'Info' modal: the original file's shape, dtypes, nulls and duplicates."""
     nombre = request.GET.get('archivo', '')
     if not nombre or nombre not in listar_datasets():
         raise Http404('Archivo no encontrado')
@@ -270,15 +585,47 @@ def dimensiones_modulo1(request):
     filas, columnas = df.shape
     tipos = format_html_join('', '<tr><td>{}</td><td>{}</td></tr>',
                              ((c, str(t)) for c, t in df.dtypes.items()))
+    con_nulos = int(df.isna().any(axis=1).sum())
+    # Duplicates: records repeating the reference column. The user picks it with 'Escoger columna de
+    # referencia'; by default the file's ID column, or cuil when there is no ID column.
+    # Several columns form a composite key; rows whose key columns are all empty are not counted.
+    # The chosen columns are saved per file in the session and reused every time Info opens.
+    referencia = [c for c in dict.fromkeys(request.GET.getlist('referencia')) if c in df.columns]
+    guardadas = request.session.get('referencia_modulo1', {})
+    if referencia:
+        guardadas[nombre] = referencia
+        request.session['referencia_modulo1'] = guardadas
+    else:
+        referencia = [c for c in guardadas.get(nombre, []) if c in df.columns]
+    if not referencia:
+        defecto = next((c for c in df.columns if str(c).strip().lower() == 'id'),
+                       'cuil' if 'cuil' in df.columns else None)
+        referencia = [defecto] if defecto is not None else []
+    if referencia:
+        con_clave = df[referencia].dropna(how='all')
+        n = int(con_clave.duplicated().sum())
+        resultado = f'Sí, {n}' if n else 'No'
+    else:
+        resultado = '—'
+    duplicados = format_html(
+        '<dt class="col-sm-4">Registros duplicados</dt><dd class="col-sm-8">{} '
+        '<button type="button" class="btn btn-outline-primary btn-sm py-0 ms-2" id="btnReferencia" '
+        'data-bs-toggle="modal" data-bs-target="#modalReferencia" data-columnas="{}" data-actual="{}">'
+        'Escoger columna de referencia</button></dd>',
+        resultado, json.dumps([str(c) for c in df.columns], ensure_ascii=False),
+        json.dumps([str(c) for c in referencia], ensure_ascii=False))
     return HttpResponse(format_html(
         '<dl class="row small mb-3">'
         '<dt class="col-sm-4">Archivo</dt><dd class="col-sm-8">{}</dd>'
         '<dt class="col-sm-4">Leído con</dt><dd class="col-sm-8">{}</dd>'
         '<dt class="col-sm-4">Dimensiones</dt><dd class="col-sm-8">{} filas × {} columnas</dd>'
+        '<dt class="col-sm-4">Total de registros</dt><dd class="col-sm-8">{}</dd>'
+        '<dt class="col-sm-4">Registros con al menos un valor nulo</dt><dd class="col-sm-8">{}</dd>'
+        '{}'
         '</dl>'
         '<div class="table-responsive"><table class="table table-sm table-striped mb-0">'
         '<thead><tr><th>Columna</th><th>Tipo de dato</th></tr></thead><tbody>{}</tbody></table></div>',
-        nombre, meta.get('funcion', ''), filas, columnas, tipos))
+        nombre, meta.get('funcion', ''), filas, columnas, filas, con_nulos, duplicados, tipos))
 
 def descargar_df_pob(request, nombre):
     ruta = modulo1_preparacion.ruta_export_segura(nombre)

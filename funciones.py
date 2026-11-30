@@ -1,6 +1,8 @@
 """Own functions required by the TFI (Parts 1 to 5).
 
 Part 1 — data handling and preparation:
+    inspection (Clase 2 guide, detect only): fuera_de_rango,
+    categorias_inconsistentes, inconsistencias_entre;
     detectar_codigos_especiales, tabla_calidad, preparar, validar_df_pob,
     verificar_roles, clasificar_variables.
 
@@ -70,6 +72,91 @@ def detectar_codigos_especiales(serie):
         if n:
             encontrados[c if c else '(vacío)'] = n
     return encontrados
+
+
+# --- Inspection (Clase 2 guide): these functions only detect, they never modify df ---
+
+OPERADORES = {
+    '<=': lambda a, b: a <= b,
+    '<': lambda a, b: a < b,
+    '>=': lambda a, b: a >= b,
+    '>': lambda a, b: a > b,
+    '==': lambda a, b: a == b,
+    '!=': lambda a, b: a != b,
+}
+
+
+def _exigir_columna(df, col):
+    if col not in df.columns:
+        raise ValueError(f'La columna {col!r} no existe en la base.')
+
+
+def fuera_de_rango(df, col, minimo=None, maximo=None):
+    """Rows whose value falls outside [minimo, maximo] (guide section 9); empty cells are not counted."""
+    _exigir_columna(df, col)
+    if minimo is None and maximo is None:
+        raise ValueError('Indicá al menos un límite (mínimo o máximo).')
+    valores = pd.to_numeric(df[col], errors='coerce')
+    mascara = pd.Series(False, index=df.index)
+    if minimo is not None:
+        mascara |= valores < minimo
+    if maximo is not None:
+        mascara |= valores > maximo
+    return df[mascara]
+
+
+def normalizar_texto(v):
+    """Lower case, no leading/trailing spaces and inner spaces collapsed (guide section 10)."""
+    return ' '.join(str(v).lower().split())
+
+
+def categorias_inconsistentes(serie):
+    """Values that differ only in case or spaces (guide section 10)."""
+    texto = serie.dropna().astype(str)
+    grupos = {}
+    for v in texto.unique():
+        grupos.setdefault(normalizar_texto(v), []).append(v)
+    conteo = texto.value_counts()
+    return [{'normalizada': k, 'variantes': sorted(vs), 'n': int(sum(conteo[v] for v in vs))}
+            for k, vs in grupos.items() if len(vs) > 1]
+
+
+def inconsistencias_entre(df, col_a, operador, col_b, ajuste=0):
+    """Rows breaking the valid rule `col_a operador col_b + ajuste` (guide section 11).
+
+    Example: antiguedad <= edad - 18 -> inconsistencias_entre(df, 'antiguedad', '<=', 'edad', -18).
+    Rows with an empty value in either column are not counted.
+    """
+    _exigir_columna(df, col_a)
+    _exigir_columna(df, col_b)
+    if operador not in OPERADORES:
+        raise ValueError(f'Operador no válido: {operador!r}.')
+    a = pd.to_numeric(df[col_a], errors='coerce')
+    b = pd.to_numeric(df[col_b], errors='coerce') + ajuste
+    validas = a.notna() & b.notna()
+    return df[validas & ~OPERADORES[operador](a, b)]
+
+
+# --- Cleaning chosen in Módulo 1 (applied in memory; the uploaded file is never modified) ---
+
+def filas_repetidas(df, ids):
+    """Mask of rows repeating the identifier of an earlier row; rows with an empty identifier never count."""
+    con_valor = df[ids].apply(lambda s: s.notna() & s.astype(str).str.strip().ne('')).any(axis=1)
+    return df.duplicated(subset=ids, keep='first') & con_valor
+
+
+def completar_vacios(df, cols):
+    """Copy of df with empty cells of `cols` filled: 'S/N' in text columns, '-' in numeric ones."""
+    d = df.copy()
+    for c in cols:
+        s = d[c]
+        if pd.api.types.is_numeric_dtype(s) and not pd.api.types.is_bool_dtype(s):
+            vacio, relleno = s.isna(), '-'
+        else:
+            vacio, relleno = s.isna() | s.astype(str).str.strip().eq(''), 'S/N'
+        if vacio.any():
+            d[c] = s.astype(object).where(~vacio, relleno)
+    return d
 
 
 def _validar_columnas(df, roles):

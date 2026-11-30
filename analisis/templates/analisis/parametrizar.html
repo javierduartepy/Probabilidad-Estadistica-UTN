@@ -1,0 +1,118 @@
+{% extends 'analisis/base.html' %}
+{% block barra_superior %}{% endblock %}
+{% block content %}
+<!-- Encabezado de página -->
+<div class="mb-3">
+    <h2 class="h4 fw-normal mb-1">Parametrizar</h2>
+    {% if dataset_activo %}
+    <p class="small fw-semibold text-dark mb-0">Archivo que estás parametrizando: <span class="badge bg-primary" id="archivoParametrizado">{{ dataset_activo }}</span></p>
+    {% endif %}
+</div>
+
+<!-- Roles sobre la tabla de trabajo -->
+{% if tabla_columnas %}
+{% if tiene_roles %}
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardRolesAsignados">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Roles asignados</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" id="btnEditarRoles" data-bs-toggle="modal" data-bs-target="#modalAsignarRoles">Editar roles</button>
+            <form method="POST" action="{% url 'eliminar_roles_modulo1' %}" class="mb-0"
+                  onsubmit="return confirm('¿Seguro que querés eliminar los roles asignados? Tu tabla no se borra.');">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-cancelar">Eliminar</button>
+            </form>
+        </div>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 text-start" id="tablaRoles">
+                <thead class="table-light">
+                    <tr><th style="width: 60px;">Rol</th><th>Tipo</th><th>Uso en el TFI</th><th>Columna elegida</th></tr>
+                </thead>
+                <tbody>
+                    {% for r in roles_tabla %}
+                    <tr>
+                        <td><strong>{{ r.rol }}</strong></td>
+                        <td class="small">{{ r.tipo }}</td>
+                        <td class="small">{{ r.uso }}</td>
+                        {% if r.columna %}<td>{{ r.columna }}</td>{% else %}<td class="text-muted small">Sin asignar</td>{% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="mb-4">
+    <button type="button" class="btn btn-primary px-4" id="btnAsignarRoles" data-bs-toggle="modal" data-bs-target="#modalAsignarRoles">Parametrizar</button>
+</div>
+{% endif %}
+
+<div class="modal fade" id="modalAsignarRoles" tabindex="-1" aria-labelledby="modalAsignarRolesTitulo" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable modal-lg">
+        <form class="modal-content" method="POST" action="{% url 'asignar_roles_modulo1' %}" id="formAsignarRoles">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalAsignarRolesTitulo">Asignar roles</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body">
+                <p class="small text-muted mb-1">Elegí qué columna de tu tabla cumple cada papel.</p>
+                <p class="small text-muted">Es opcional: asigná ahora los que puedas; el resto lo completás cuando lo necesites en los módulos siguientes.</p>
+                <div class="row g-3">
+                    {% for r in roles_tabla %}
+                    <div class="col-12 col-md-6">
+                        <div class="border rounded p-3 h-100">
+                            <label class="visually-hidden" for="asignar_{{ r.rol }}">Columna para el rol {{ r.rol }}</label>
+                            <select class="form-select" name="asignar_{{ r.rol }}" id="asignar_{{ r.rol }}">
+                                <option value="">— elegir —</option>
+                                {% for c in tabla_columnas %}
+                                <option value="{{ c }}"{% if c == r.columna %} selected{% endif %}>{{ c }}</option>
+                                {% endfor %}
+                            </select>
+                            <div class="small mt-2">
+                                <p class="mb-1"><span class="badge bg-primary me-1">{{ r.rol }}</span> <strong>{{ r.tipo }}</strong></p>
+                                <p class="mb-2"><span class="fw-semibold">Uso en el TFI:</span> {{ r.uso }}</p>
+                                <p class="mb-1">{{ r.explicacion }}</p>
+                                <p class="mb-1 fw-semibold">{{ r.elegi }}</p>
+                                <p class="mb-1"><span class="fw-semibold">Para qué:</span> {{ r.para }}{% if r.nota %} {{ r.nota }}{% endif %}</p>
+                                <p class="mb-0 text-muted">Ej.: {{ r.ejemplo }}</p>
+                            </div>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-cancelar" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary">Aceptar</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% else %}
+<p class="text-muted">Primero armá tu tabla de trabajo en 1. Preparación.</p>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    // Roles modal: at least one role (same check as the server); Cancelar discards unsaved changes.
+    // A column may fill several roles.
+    const formRoles = document.getElementById('formAsignarRoles');
+    if (!formRoles) return;
+    formRoles.addEventListener('submit', (e) => {
+        const usados = Array.from(formRoles.querySelectorAll('select')).map(s => s.value).filter(v => v);
+        if (!usados.length) {
+            e.preventDefault();
+            alert('Elegí al menos una columna para algún rol.');
+        }
+    });
+    const modalRoles = document.getElementById('modalAsignarRoles');
+    if (modalRoles) modalRoles.addEventListener('hidden.bs.modal', () => formRoles.reset());
+})();
+</script>
+{% endblock %}

@@ -3,6 +3,8 @@ import pandas as pd
 import numpy as np
 from django.conf import settings
 
+import funciones as fn
+
 DATASETS_DIR = os.path.join(settings.MEDIA_ROOT, 'datasets')
 EXTENSIONES = ('.csv', '.xlsx', '.xls', '.json', '.parquet')
 
@@ -70,12 +72,36 @@ def dataset_activo(request):
             request.session['dataset_activo'] = activo
     return activo, disponibles
 
+def ajustes_limpieza(request, activo):
+    """Cleaning chosen in Módulo 1 for the active file: work-table columns, identifier columns
+    (typed 'Identificador' in Clasificación de variables) and the two switches."""
+    sel = request.session.get('tabla_modulo1', {}).get(activo) or {}
+    cols = list(sel.get('columnas', []))
+    tipos = (request.session.get('registros_modulo1', {}).get(activo) or {}).get('tipos', {})
+    ids = [c for c in cols if 'Identificador' in ([tipos.get(c)] if isinstance(tipos.get(c), str)
+                                                  else (tipos.get(c) or []))]
+    elegido = request.session.get('limpieza_modulo1', {}).get(activo) or {}
+    return {'columnas': cols, 'identificadores': ids,
+            'ocultar_repetidas': bool(elegido.get('ocultar_repetidas')),
+            'completar_sn': bool(elegido.get('completar_sn'))}
+
+def aplicar_limpieza(df, ajustes):
+    """Apply the chosen cleaning in memory: hide repeated rows first, then fill the empty cells."""
+    ids = [c for c in ajustes['identificadores'] if c in df.columns]
+    if ajustes['ocultar_repetidas'] and ids:
+        df = df[~fn.filas_repetidas(df, ids)]
+    cols = [c for c in ajustes['columnas'] if c in df.columns]
+    if ajustes['completar_sn'] and cols:
+        df = fn.completar_vacios(df, cols)
+    return df
+
 def obtener_df_filtrado(request):
     activo, disponibles = dataset_activo(request)
 
     df = leer_archivo_df(activo)
     if df is None:
         return None, None, disponibles, {}
+    df = aplicar_limpieza(df, ajustes_limpieza(request, activo))
 
     # Extraer opciones disponibles para los controles de filtro
     filtros_meta = {
