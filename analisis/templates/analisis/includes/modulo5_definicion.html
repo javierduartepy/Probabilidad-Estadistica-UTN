@@ -1,0 +1,57 @@
+<!-- Definición: evento B y semilla (los mismos de 3. Conteo y Probabilidad y 4. Probabilidad y Teorema de Bayes) y unidad de conteo -->
+<div class="card shadow-sm mb-4 border-0" id="cardDefinicion">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Definición</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-2">Y es la cantidad de casos con B en una unidad elegida al azar; Z es la cantidad de casos con B al extraer n filas de la tabla de trabajo. Todos los cálculos de este módulo usan esta definición.</p>
+        <ul class="small text-muted mb-3">
+            <li><strong>B</strong> es el «éxito»: una fila cumple B cuando en la columna elegida tiene el valor elegido. Es el mismo evento B de 3. Conteo y Probabilidad y 4. Probabilidad y Teorema de Bayes: si lo cambiás acá, cambia también allí. p = P(B) se cuenta sobre toda la tabla.</li>
+            <li><strong>Unidad de conteo</strong>: una columna categórica cuyas categorías agrupan varias filas (por ejemplo, una sucursal o un período). Las filas sin dato en esa columna quedan fuera de Y y se informa cuántas son.</li>
+            <li><strong>Semilla</strong>: número fijo que hace reproducibles las simulaciones y las muestras aleatorias. Es la misma semilla de 3. Conteo y Probabilidad.</li>
+        </ul>
+        {% if def_b_texto or def_unidad_texto %}
+        <div class="border rounded p-3 mb-3">
+            {% if def_b_texto %}<p class="mb-1"><strong>{{ def_b_texto }}</strong> · {{ def_p_texto }}</p>{% endif %}
+            {% if def_unidad_texto %}<p class="mb-1"><strong>{{ def_unidad_texto }}</strong></p>{% endif %}
+            <p class="mb-0">{{ def_semilla_texto }}</p>
+        </div>
+        {% endif %}
+        {% if def_falta %}<p class="small text-danger mb-3">{{ def_falta }}</p>{% endif %}
+        {% if definicion_error %}<p class="small text-danger mb-2">{{ definicion_error }}</p>{% endif %}
+        {% if def_columnas and def_unidades %}
+        <form method="POST" action="{% url 'calcular_modulo5' %}" class="row g-2 align-items-end mb-0" id="formDefinicion">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="{{ pagina }}">
+            <input type="hidden" name="accion" value="definir">
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selDefBColumna">Columna de B</label>
+                <select class="form-select" id="selDefBColumna" name="b_columna" data-valores="selDefBValor">
+                    {% for c in def_columnas %}<option value="{{ c }}"{% if c == def_sel.b_columna %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selDefBValor">Valor que cuenta como B</label>
+                <select class="form-select" id="selDefBValor" name="b_valor">
+                    {% for v in def_sel.b_valores %}<option value="{{ v }}"{% if v == def_sel.b_valor %} selected{% endif %}>{{ v }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selDefUnidad">Unidad de conteo</label>
+                <select class="form-select" id="selDefUnidad" name="unidad">
+                    {% for c in def_unidades %}<option value="{{ c }}"{% if c == def_sel.unidad %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="inputDefSemilla">Semilla</label>
+                <input class="form-control" type="number" id="inputDefSemilla" name="semilla" value="{{ def_sel.semilla }}" min="0" step="1">
+            </div>
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">Guardar definición</button></div>
+        </form>
+        {{ def_categorias|json_script:"categoriasModulo5" }}
+        {% else %}
+        <p class="small text-muted mb-0">La tabla de trabajo no tiene columnas categóricas para definir B y la unidad de conteo. Agregá una en 1. Preparación.</p>
+        {% endif %}
+    </div>
+</div>
+<!-- fin cardDefinicion -->

@@ -1,0 +1,19 @@
+<!-- Encabezado de página (5. Variables Aleatorias Discretas y Modelos de Probabilidad y su submenú) -->
+<div class="mb-3">
+    <h2 class="h4 fw-normal mb-1">{{ titulo }}</h2>
+    <p class="small fw-semibold text-dark mb-0">5. Variables Aleatorias Discretas y Modelos de Probabilidad · {{ dataset_activo }}{% if columnas %} · n = {{ n }} registros · {{ columnas|length }} atributos activos{% endif %}</p>
+</div>
+
+{% if not columnas %}
+<!-- Sin tabla de trabajo: se arma en 1. Preparación (la misma que usan los módulos 2 a 4) -->
+<div class="card shadow-sm mb-4 border-0" id="cardSinTablaModulo5">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Tabla de trabajo</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-2">«{{ dataset_activo }}» no tiene tabla de trabajo. Armá la tabla de trabajo en 1. Preparación: 5. Variables Aleatorias Discretas y Modelos de Probabilidad usa la misma tabla y las mismas columnas que los módulos 2 a 4.</p>
+        <a class="btn btn-primary px-4" href="{% url 'modulo1' %}">Ir a 1. Preparación</a>
+    </div>
+</div>
+<!-- fin cardSinTablaModulo5 -->
+{% endif %}

@@ -1,5 +1,4 @@
 {% extends 'analisis/base.html' %}
-{% block barra_superior %}{% endblock %}
 {% block content %}
 <!-- Encabezado de página -->
 <div class="mb-3">
@@ -234,7 +233,7 @@
         <form method="POST" action="{% url 'guardar_registros_modulo1' %}" id="formRegistros" class="mb-0">
             {% csrf_token %}
 
-            <!-- Guía §11: validación entre columnas -->
+            <!-- Validación entre columnas -->
             <h4 class="h6 mt-4">Validación entre columnas</h4>
             {% if reg.columnas_numericas %}
             <p class="small text-muted mb-2">Escribí la regla que tiene que cumplirse: columna A, operador, columna B + ajuste.
@@ -313,7 +312,7 @@
     </div>
 </div>
 
-<!-- Guía §10: categorías inconsistentes -->
+{# Categorías inconsistentes #}
 <div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardCategorias">
     <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
         <h3 class="h5 mb-0 fw-normal">Categorías inconsistentes</h3>
@@ -335,7 +334,7 @@
     </div>
 </div>
 
-<!-- Clasificación de variables (consigna 6): tipo computacional vs. tipo estadístico -->
+<!-- Clasificación de variables: tipo computacional vs. tipo estadístico -->
 <div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardClasificacion">
     <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
         <h3 class="h5 mb-0 fw-normal">Clasificación de variables</h3>
@@ -407,6 +406,7 @@
     <div class="modal-dialog modal-dialog-scrollable modal-lg">
         <form class="modal-content" method="POST" action="{% url 'armar_tabla_modulo1' %}" id="formArmarTabla">
             {% csrf_token %}
+            <input type="hidden" name="volver" value="" id="volverArmarTabla">
             <div class="modal-header">
                 <h5 class="modal-title" id="modalArmarTablaTitulo">Armar tabla — {{ dataset_activo }}</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
@@ -525,17 +525,17 @@
 <div class="alert alert-danger">No se pudo preparar <code>df_pob</code>: {{ data.error }}</div>
 {% endif %}
 
-<!-- Consignas de la Parte 1 -->
+<!-- Pasos de preparación -->
 <div class="card shadow-sm p-4 mb-4">
     <div class="d-flex justify-content-between align-items-center mb-2">
-        <h3 class="h5 mb-0">Consignas de la Parte 1</h3>
+        <h3 class="h5 mb-0">Pasos de preparación</h3>
         <div class="d-flex gap-1">
             <button type="button" class="btn btn-outline-secondary btn-sm py-0" id="btnVerTodo">Ver todo</button>
             <button type="button" class="btn btn-outline-secondary btn-sm py-0" id="btnOcultarTodo">Ocultar todo</button>
         </div>
     </div>
     <table class="table table-sm align-middle mb-0">
-        <thead><tr><th style="width: 40px;">#</th><th>Consigna</th><th>Resultado</th><th style="width: 70px;"></th></tr></thead>
+        <thead><tr><th style="width: 40px;">#</th><th>Paso</th><th>Resultado</th><th style="width: 70px;"></th></tr></thead>
         <tbody>
             <tr><td>1</td><td>Carga e inspección</td>
                 <td class="small">✅ {{ insp.filas }} filas × {{ insp.columnas }} columnas ({{ insp.lectura.funcion }})</td>
@@ -562,10 +562,10 @@
     </table>
 </div>
 
-<!-- 1. Carga e inspección -->
+<!-- Carga e inspección -->
 <div class="collapse paso {% if not data.config %}show{% endif %}" id="paso1">
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">1. Carga e inspección</h3>
+    <h3 class="h5">Carga e inspección</h3>
     <div class="row g-3">
         <div class="col-md-4">
             <table class="table table-sm mb-0">
@@ -599,10 +599,10 @@
 </div>
 </div>
 
-<!-- 2. Calidad de datos -->
+<!-- Calidad de datos -->
 <div class="collapse paso {% if data.config %}show{% endif %}" id="paso2">
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">2. Calidad de datos</h3>
+    <h3 class="h5">Calidad de datos</h3>
     {% if data.calidad %}
     <h4 class="h6">Tabla de calidad de las variables de los seis roles</h4>
     <div class="table-responsive">
@@ -627,10 +627,10 @@
 </div>
 </div>
 
-<!-- 3. Limpieza -->
+<!-- Limpieza -->
 <div class="collapse paso" id="paso3">
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">3. Limpieza</h3>
+    <h3 class="h5">Limpieza</h3>
     {% if data.bitacora %}
     <div class="row g-3">
         <div class="col-md-7">
@@ -654,10 +654,10 @@
 </div>
 </div>
 
-<!-- 4. Función de filtrado -->
+<!-- Función de filtrado -->
 <div class="collapse paso" id="paso4">
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">4. Función de filtrado <code>preparar(df)</code></h3>
+    <h3 class="h5">Función de filtrado <code>preparar(df)</code></h3>
     {% if data.bitacora %}
     <div class="row g-3">
         <div class="col-md-8">
@@ -676,10 +676,10 @@
 </div>
 </div>
 
-<!-- 5. Variables derivadas -->
+<!-- Variables derivadas -->
 <div class="collapse paso" id="paso5">
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">5. Variables derivadas</h3>
+    <h3 class="h5">Variables derivadas</h3>
     {% if data.bitacora %}
     <div class="row g-3">
         <div class="col-md-6">
@@ -701,10 +701,10 @@
 </div>
 </div>
 
-<!-- 6. Clasificación de variables -->
+<!-- Clasificación de variables -->
 <div class="collapse paso" id="paso6">
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">6. Clasificación de variables</h3>
+    <h3 class="h5">Clasificación de variables</h3>
     {% if data.bitacora %}
     <div class="table-responsive">
         <table class="table table-sm table-striped mb-0">
@@ -728,10 +728,10 @@
 </div>
 </div>
 
-<!-- 7. Guardado -->
+<!-- Guardado -->
 <div class="collapse paso" id="paso7">
 <div class="card shadow-sm p-4 mb-4">
-    <h3 class="h5">7. Guardado</h3>
+    <h3 class="h5">Guardado</h3>
     {% if data.export %}
     <p class="mb-2"><code>df_pob</code> exportada a <code>{{ data.export.ruta }}</code> ({{ data.n_final }} filas).</p>
     <a class="btn btn-outline-primary btn-sm" href="{% url 'descargar_df_pob' data.export.nombre %}">Descargar CSV</a>
@@ -751,6 +751,14 @@
 
 {% block scripts %}
 <script>
+(function () {
+    // 'Editar tabla' from 2. Descriptiva: open the modal and go back there after Aceptar.
+    const params = new URLSearchParams(window.location.search);
+    const modal = document.getElementById('modalArmarTabla');
+    if (params.get('editar') !== '1' || !modal) return;
+    document.getElementById('volverArmarTabla').value = 'modulo2';
+    bootstrap.Modal.getOrCreateInstance(modal).show();
+})();
 (function () {
     // 'Dimensiones' modal: the file is read only when the button is clicked.
     const modal = document.getElementById('modalDimensiones');

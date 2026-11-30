@@ -35,6 +35,35 @@ def df_ejemplo():
     return df
 
 
+# Course / school wording that user-facing text must never show (professional analytics tone)
+TEXTOS_ACADEMICOS = ('TFI', 'TPI', 'UTN', 'legajo', 'Legajo', 'Clase ', 'guía', 'Guía', 'cuaderno', 'Parte ',
+                     'onsigna', 'cátedra', 'alumno', 'trabajo práctico', 'trabajo final')
+
+
+def _texto(fragmento):
+    return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', fragmento)).strip()
+
+
+def textos_no_profesionales(html):
+    """Course wording and guide numbering in a rendered page: school terms anywhere in the HTML; headings
+    (h2 to h5) and result block titles numbered like '3.1 Eventos', 'Rango (6.1)' or, below the page title,
+    '1. Carga'; result lines whose label (text before ':') carries a guide number like 'Media (5.1)'. Embedded
+    data (chart images as data URIs) is not text and is left out."""
+    html = re.sub(r'data:[\w/+.-]+;base64,[A-Za-z0-9+/=]+', '', html)
+    hallados = [t for t in TEXTOS_ACADEMICOS if t in html]
+    titulos = [(m.group(1), _texto(m.group(2))) for m in re.finditer(r'<(h[2-5])\b[^>]*>(.*?)</\1>', html, re.S)]
+    titulos += [('p', _texto(t)) for t in re.findall(r'<p class="small fw-semibold text-muted mb-1">(.*?)</p>',
+                                                     html, re.S)]
+    for etiqueta, t in titulos:
+        if (re.match(r'\d+(\.\d+)+\s', t) or re.search(r'\(\d+(\.\d+)*\)', t)
+                or (etiqueta != 'h2' and re.match(r'\d+\.\s', t))):
+            hallados.append(t)
+    for t in (_texto(li) for li in re.findall(r'<li\b[^>]*>(.*?)</li>', html, re.S)):
+        if re.match(r'\d+(\.\d+)+\s', t) or re.search(r'\s\(\d+(\.\d+)*\)', t.split(':')[0]):
+            hallados.append(t)
+    return hallados
+
+
 def config_ejemplo(**cambios):
     cfg = {
         'roles': {'X': 'monto', 'W': 'items', 'G': 'tipo', 'O': 'nivel', 'B': 'fraude', 'U': 'sucursal'},
@@ -47,6 +76,13 @@ def config_ejemplo(**cambios):
     }
     cfg.update(cambios)
     return cfg
+
+
+class TextosProfesionalesTests(TestCase):
+    def test_imagenes_embebidas_no_son_texto(self):
+        imagen = '<img class="img-fluid" src="data:image/png;base64,AbTPIguia+/=" alt="Gráfico">'
+        self.assertEqual(textos_no_profesionales(imagen), [])
+        self.assertEqual(textos_no_profesionales(imagen + '<p>Informe TPI</p>'), ['TPI'])
 
 
 class DeteccionCodigosTests(TestCase):
@@ -277,7 +313,8 @@ class Modulo1VistaTests(TestCase):
 
     def test_navegacion_muestra_modulos_en_una_palabra(self):
         r = self.client.get('/modulo-1/')
-        for etiqueta in ['1. Preparación', '2. Descriptiva', '3. Probabilidad', '4. Bayes', '5. Modelos']:
+        for etiqueta in ['1. Preparación', '2. Descriptiva', '3. Conteo y Probabilidad', '4. Probabilidad y Teorema de Bayes',
+                         '5. Variables Aleatorias Discretas y Modelos de Probabilidad']:
             self.assertContains(r, etiqueta)
         self.assertNotContains(r, 'U1: Auditoría')
         self.assertNotContains(r, 'class="nav-sub"')
@@ -289,6 +326,21 @@ class Modulo1VistaTests(TestCase):
         for consigna in ['Carga e inspección', 'Calidad de datos', 'Limpieza', 'Función de filtrado',
                          'Variables derivadas', 'Clasificación de variables', 'Guardado']:
             self.assertContains(r, consigna)
+
+    def test_textos_profesionales_sin_numeracion_ni_referencias_academicas(self):
+        # module 1 with its work table, the steps of the hidden section filled, and Parametrizar
+        self._post_config()
+        self._armar_tabla_trabajo()
+        self._asignar(X='monto')
+        html = self.client.get('/modulo-1/').content.decode()
+        self.assertIn('<h3 class="h5 mb-0">Pasos de preparación</h3>', html)
+        self.assertIn('<h3 class="h5">Carga e inspección</h3>', html)
+        self.assertIn('<h3 class="h5">Guardado</h3>', html)
+        for url, pagina in (('/modulo-1/', html), ('/parametrizar/', self._get_parametrizar())):
+            self.assertEqual(textos_no_profesionales(pagina), [], url)
+        self.assertIn('Estadística <br><span class="text-secondary fw-normal" style="font-size: 0.75rem;">'
+                      'Análisis de datos</span>', html)
+        self.assertIn('<th>Uso</th>', self._get_parametrizar())
 
     def test_carga_de_varios_archivos_desde_el_modulo(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -320,14 +372,23 @@ class Modulo1VistaTests(TestCase):
         self.assertContains(r, 'Importar archivo')
         self.assertContains(r, 'name="activar" value="0"')
 
-    def test_modulo1_no_muestra_la_barra_superior(self):
-        r = self.client.get('/modulo-1/')
-        self.assertNotContains(r, 'id="btnGenerarInforme"')
-        self.assertNotContains(r, 'Cargar Archivo')
-        self.assertNotContains(r, 'Activo:')
-        r = self.client.get('/modulo-2/')
-        self.assertContains(r, 'id="btnGenerarInforme"')
-        self.assertContains(r, 'Cargar Archivo')
+    def test_ningun_modulo_muestra_la_barra_superior(self):
+        # each module starts with its title: no report button, active-file picker or upload bar
+        for url in ('/modulo-1/', '/modulo-2/', '/modulo-2/frecuencias/', '/modulo-2/medidas/', '/modulo-3/',
+                    '/modulo-3/descriptiva/', '/modulo-3/eventos/', '/modulo-3/conteo/', '/modulo-4/', '/modulo-5/', '/comparar/', '/parametrizar/'):
+            r = self.client.get(url, follow=True)
+            for texto in ('id="btnGenerarInforme"', 'Informe de Probabilidad', 'Cargar Archivo', 'Activo:',
+                          'top-right-bar', 'contenedorInformeProbabilidad'):
+                self.assertNotContains(r, texto, msg_prefix=url)
+
+    def test_tcl_e_inferencia_ya_no_existen(self):
+        for url in ('/modulo-6/', '/modulo-7/'):
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        html = self.client.get('/modulo-1/', follow=True).content.decode()
+        self.assertNotIn('>TCL</a>', html)
+        self.assertNotIn('>Inferencia</a>', html)
+        self.assertIn('>Comparar Datasets</a>', html)
+        self.assertIn('>Parametrizar</a>', html)
 
     def test_eliminar_archivo_lo_borra_y_vuelve_al_modulo(self):
         otro = os.path.join(self.ds_dir, 'otro.csv')
@@ -606,7 +667,7 @@ class Modulo1VistaTests(TestCase):
 
     def test_parametrizar_es_el_ultimo_item_del_menu(self):
         self._armar_tabla_trabajo()
-        for url in ('/modulo-1/', '/modulo-2/', '/parametrizar/'):
+        for url in ('/modulo-1/', '/modulo-2/', '/modulo-2/frecuencias/', '/modulo-2/medidas/', '/parametrizar/'):
             links = self._links_menu(self.client.get(url).content.decode())
             clase, href, texto = links[-1]
             self.assertEqual((href, texto), ('/parametrizar/', 'Parametrizar'), url)
@@ -708,7 +769,7 @@ class Modulo1VistaTests(TestCase):
         self.assertIn('border-left: 4px solid #0d6efd', html[inicio:inicio + 400])
         self.assertIn('table-responsive', html[inicio:])
         card = self._card_roles(html)
-        for texto in ['Roles asignados', '<th style="width: 60px;">Rol</th>', '<th>Tipo</th>', '<th>Uso en el TFI</th>',
+        for texto in ['Roles asignados', '<th style="width: 60px;">Rol</th>', '<th>Tipo</th>', '<th>Uso</th>',
                       'Columna elegida',
                       '<td>monto</td>', '<td>tipo</td>', '<td>fraude</td>', '<td>sucursal</td>']:
             self.assertIn(texto, card)
@@ -826,7 +887,7 @@ class Modulo1VistaTests(TestCase):
         modal = self._modal_roles(self._get_parametrizar())
         for rol, tipo, uso in self.ROLES_TFI:
             self.assertIn(f'<span class="badge bg-primary me-1">{rol}</span> <strong>{tipo}</strong>', modal)
-            self.assertIn(f'Uso en el TFI:</span> {uso}', modal)
+            self.assertIn(f'<span class="fw-semibold">Uso:</span> {uso}', modal)
         # the plain-language expansion stays
         for texto in ['Número continuo (puede tener decimales).', 'Elegí una columna numérica entera',
                       'entre 2 % y 50 %', 'Ej.: cliente, sucursal, partido, servidor.']:
@@ -1032,7 +1093,7 @@ class Modulo1VistaTests(TestCase):
         self.assertIn('id="seccionAnterior" class="d-none"', html)
         anterior = html[html.index('id="seccionAnterior"'):]
         self.assertIn('name="rol_X"', anterior)
-        self.assertIn('7. Guardado', anterior)
+        self.assertIn('<h3 class="h5">Guardado</h3>', anterior)
 
     def test_modulo_sin_archivos_muestra_carga(self):
         os.remove(os.path.join(self.ds_dir, 'ventas.csv'))

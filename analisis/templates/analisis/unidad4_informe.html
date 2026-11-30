@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Informe 4. Probabilidad y Teorema de Bayes · {{ dataset_activo }}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        /* Same font and palette as the system (base.html) and the module 2 and 3 reports */
+        :root {
+            --bs-font-sans-serif: 'Plus Jakarta Sans', sans-serif;
+            --bs-body-font-family: 'Plus Jakarta Sans', sans-serif;
+            --azul: #0d6efd;
+            --noche: #0f172a;
+        }
+        body {
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: linear-gradient(180deg, #e0e7ff 0%, #f1f5f9 320px);
+            color: var(--noche);
+            letter-spacing: -0.015em;
+        }
+        h1, h2, h3, h4 { font-weight: 700; letter-spacing: -0.025em; }
+        .table td:not(:first-child), code { font-variant-numeric: tabular-nums; font-size: 0.86rem; }
+        .barra {
+            position: sticky; top: 0; z-index: 10;
+            background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(6px);
+        }
+        .informe { max-width: 1040px; }
+        .portada {
+            background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0d6efd 100%);
+            color: #fff; border-radius: 1rem;
+        }
+        .portada .etiqueta { color: #93c5fd; font-size: 0.75rem; letter-spacing: 0.12em; text-transform: uppercase; }
+        .dato { background: rgba(255, 255, 255, 0.12); border-radius: 0.75rem; }
+        .dato .valor { font-size: 1.4rem; font-weight: 700; }
+        .atributo { background: rgba(255, 255, 255, 0.16); border-radius: 999px; font-size: 0.8rem; }
+        .seccion { border-radius: 1rem; break-inside: avoid; }
+        .seccion > .card-header { border-left: 4px solid var(--azul); border-radius: 1rem 1rem 0 0; }
+        .numero {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 1.9rem; height: 1.9rem; padding: 0 0.55rem; border-radius: 999px;
+            background: var(--azul); color: #fff; font-size: 0.9rem; font-weight: 700;
+        }
+        .resultado { border: 1px solid #e2e8f0; border-radius: 0.75rem; background: #f8fafc; break-inside: avoid; }
+        .resultado .table { background: #fff; }
+        .destacado { border-left: 3px solid var(--azul); background: #eff6ff; border-radius: 0.5rem; }
+        @media print {
+            @page { size: A4; margin: 12mm; }
+            * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            body { background: #f1f5f9; }
+            .barra { display: none !important; }
+            .informe { max-width: none; padding: 0 !important; }
+            .table-responsive { max-height: none !important; overflow: visible !important; }
+            .seccion { box-shadow: none !important; }
+        }
+    </style>
+</head>
+<body>
+<!-- Barra de acciones (no se imprime) -->
+<div class="barra py-2">
+    <div class="container informe d-flex justify-content-between align-items-center gap-2">
+        <span class="text-white small fw-semibold">Informe · 4. Probabilidad y Teorema de Bayes</span>
+        <div class="d-flex gap-2">
+            <a class="btn btn-outline-light btn-sm" href="{% url 'modulo4' %}">Volver a 4. Probabilidad y Teorema de Bayes</a>
+            <button class="btn btn-primary px-4" type="button" id="btnDescargarPdf" onclick="window.print()">Descargar PDF</button>
+        </div>
+    </div>
+</div>
+
+<main class="container informe py-4">
+    <!-- Portada -->
+    <section class="portada shadow p-4 p-md-5 mb-4">
+        <p class="etiqueta fw-semibold mb-2">Estadística · Análisis de datos</p>
+        <h1 class="h2 mb-1">Informe de Probabilidad y Teorema de Bayes</h1>
+        <p class="mb-4 text-white-50">{{ dataset_activo }} · n = {{ n }} registros · {{ columnas|length }} atributos activos</p>
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3"><div class="dato p-3"><div class="valor">{{ n }}</div><div class="small">registros (|Ω|)</div></div></div>
+            <div class="col-6 col-md-3"><div class="dato p-3"><div class="valor">{{ secciones|length }}</div><div class="small">resultados</div></div></div>
+            <div class="col-12 col-md-6"><div class="dato p-3"><div class="valor">{{ fecha|date:"d/m/Y H:i" }}</div><div class="small">fecha de emisión</div></div></div>
+        </div>
+        <div class="d-flex flex-wrap gap-2">{% for c in columnas %}<span class="atributo px-3 py-1">{{ c }}</span>{% endfor %}</div>
+    </section>
+
+    <!-- Definición: evento B y partición -->
+    <section class="card seccion shadow-sm border-0 mb-4" id="infDefinicion">
+        <div class="card-header bg-white py-3 d-flex align-items-center gap-3"><span class="numero">Ω</span><h2 class="h5 mb-0">Definición</h2></div>
+        <div class="card-body p-4">
+            <p class="mb-2">Se elige al azar una fila de la tabla de trabajo. B es el «éxito» (el mismo evento de 3. Conteo y Probabilidad) y la partición E₁ … Eₖ son las categorías de una columna; las filas sin dato en esa columna quedan fuera del cálculo.</p>
+            {% if def_b_texto or def_particion_texto %}
+            <div class="destacado small p-2 mb-0">{% if def_b_texto %}{{ def_b_texto }} (éxito){% endif %}{% if def_b_texto and def_particion_texto %}<br>{% endif %}{% if def_particion_texto %}{{ def_particion_texto }}{% endif %}{% if def_falta %}<br>{{ def_falta }}{% endif %}</div>
+            {% else %}
+            <p class="small text-muted mb-0">Sin evento B ni partición definidos.</p>
+            {% endif %}
+        </div>
+    </section>
+    <!-- fin infDefinicion -->
+
+    {% if not hay_resultados %}
+    <div class="card seccion shadow-sm border-0 mb-4">
+        <div class="card-body p-4">
+            <p class="mb-0">Todavía no hay resultados trabajados en 4. Probabilidad y Teorema de Bayes. Calculá la partición, la probabilidad total o el teorema de Bayes y volvé a exportar el informe.</p>
+        </div>
+    </div>
+    {% endif %}
+
+    {% for s in secciones %}
+    <!-- {{ s.titulo }} -->
+    <section class="card seccion shadow-sm border-0 mb-4" id="inf{{ s.id }}">
+        <div class="card-header bg-white py-3 d-flex align-items-center gap-3"><span class="numero">{{ forloop.counter }}</span><h2 class="h5 mb-0">{{ s.titulo }}</h2></div>
+        <div class="card-body p-4">
+            <p class="small text-muted">{{ s.texto }}</p>
+            {% for t in s.tarjetas %}
+            <div class="resultado p-3 mb-3">
+                <p class="fw-semibold mb-2">{{ t.titulo }}</p>
+                {% include 'analisis/includes/modulo3_cuerpo.html' %}
+                {% if t.imagen %}<img class="img-fluid" src="{{ t.imagen }}" alt="{{ s.grafico }}: {{ t.titulo }}">{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+    <!-- fin inf{{ s.id }} -->
+    {% endfor %}
+
+    <p class="text-center small text-muted mb-0">Resultados recalculados sobre la tabla de trabajo activa de 1. Preparación · {{ fecha|date:"d/m/Y H:i" }}</p>
+</main>
+</body>
+</html>

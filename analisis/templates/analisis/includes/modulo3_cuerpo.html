@@ -1,0 +1,14 @@
+{% for b in t.bloques %}
+<div class="mb-2">
+    {% if b.titulo %}<p class="small fw-semibold text-muted mb-1">{{ b.titulo }}</p>{% endif %}
+    {% if b.lineas %}<ul class="list-unstyled mb-2">{% for linea in b.lineas %}<li>{{ linea }}</li>{% endfor %}</ul>{% endif %}
+    {% if b.tabla %}
+    <div class="table-responsive" style="max-height: 320px; overflow: auto;">
+        <table class="table table-sm table-striped align-middle mb-2 text-start">
+            <thead class="table-light"><tr>{% for e in b.tabla.encabezados %}<th{% if not forloop.first %} class="text-end"{% endif %}>{{ e }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for fila in b.tabla.filas %}<tr>{% for c in fila %}{% if forloop.first %}<td>{{ c }}</td>{% else %}<td class="text-end">{{ c }}</td>{% endif %}{% endfor %}</tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% endfor %}

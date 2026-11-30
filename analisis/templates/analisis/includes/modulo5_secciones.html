@@ -1,0 +1,65 @@
+{% for s in secciones %}
+<!-- {{ s.titulo }}: una card por resultado, con Limpiar y su gráfico a pedido -->
+<div class="card shadow-sm mb-4 border-0" id="sec{{ s.id }}">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">{{ s.titulo }}</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted">{{ s.texto }}</p>
+        {% for t in s.tarjetas %}
+        <div class="border rounded p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <p class="fw-semibold mb-0">{{ t.titulo }}</p>
+                <form method="POST" action="{% url 'calcular_modulo5' %}" class="mb-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="pagina" value="{{ pagina }}">
+                    <input type="hidden" name="accion" value="quitar">
+                    <input type="hidden" name="objetivo" value="{{ s.accion }}">
+                    <input type="hidden" name="opcion" value="{{ t.opcion }}">
+                    <button class="btn btn-cancelar btn-sm" type="submit">Limpiar</button>
+                </form>
+            </div>
+            {% include 'analisis/includes/modulo3_cuerpo.html' %}
+            {% if t.imagen %}
+            <img class="img-fluid" src="{{ t.imagen }}" alt="{{ s.grafico }}: {{ t.titulo }}">
+            {% elif s.grafico %}
+            <form method="POST" action="{% url 'calcular_modulo5' %}" class="mb-0">
+                {% csrf_token %}
+                <input type="hidden" name="pagina" value="{{ pagina }}">
+                <input type="hidden" name="accion" value="grafico">
+                <input type="hidden" name="objetivo" value="{{ s.accion }}">
+                <input type="hidden" name="opcion" value="{{ t.opcion }}">
+                <button class="btn btn-primary px-4" type="submit">{{ s.grafico }}</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% if s.error %}<p class="small text-danger mb-2">{{ s.error }}</p>{% endif %}
+        {% if s.aviso_definicion %}
+        <p class="small text-muted mb-0">{{ s.aviso_definicion }} <a href="{% url 'modulo5' %}">Ir a la definición</a></p>
+        {% elif s.aviso %}
+        <p class="small text-muted mb-0">{{ s.aviso }}</p>
+        {% elif not s.tarjetas or s.campos %}
+        <form method="POST" action="{% url 'calcular_modulo5' %}" class="row g-2 align-items-end mb-0">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="{{ pagina }}">
+            <input type="hidden" name="accion" value="{{ s.accion }}">
+            {% for c in s.campos %}
+            <div class="col-12 col-md-4">
+                <label class="form-label small mb-1">{{ c.etiqueta }}</label>
+                {% if c.tipo == 'numero' %}
+                <input class="form-control" type="number" name="opcion" value="{{ c.valor }}" min="1" step="1" aria-label="{{ c.etiqueta }}">
+                {% else %}
+                <select class="form-select" name="opcion" aria-label="{{ c.etiqueta }}">
+                    {% for o in c.opciones %}<option value="{{ o }}"{% if o == c.valor %} selected{% endif %}>{{ o }}</option>{% endfor %}
+                </select>
+                {% endif %}
+            </div>
+            {% endfor %}
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">{{ s.boton }}</button></div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+<!-- fin sec{{ s.id }} -->
+{% endfor %}

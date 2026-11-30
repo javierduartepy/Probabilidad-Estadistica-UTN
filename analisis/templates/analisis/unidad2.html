@@ -1,72 +1,67 @@
 {% extends 'analisis/base.html' %}
-{% include 'analisis/includes/barra_filtros.html' %}
 {% block content %}
-<div class="card shadow-sm p-4">
-    <h2 class="h4 text-primary mb-0">2. Descriptiva</h2>
-    <p class="text-secondary fw-semibold mb-2">Estadística descriptiva</p>
-    <p class="text-muted">Cálculo de posición, dispersión, asimetría, outliers y gráficos interactivos.</p>
+<!-- Encabezado de página -->
+<div class="mb-3">
+    <h2 class="h4 fw-normal mb-1">2. Descriptiva</h2>
+    <p class="small fw-semibold text-dark mb-0">El archivo y la tabla de trabajo con la que se trabaja en Frecuencias y Medidas</p>
+</div>
 
-    <!-- Filtros Interactivos por Variable -->
-    <form method="GET" class="row g-3 bg-light p-3 rounded mb-4">
-        <div class="col-md-5">
-            <label class="form-label fw-bold">Variable Cuantitativa (para Numéricas / BoxPlot):</label>
-            <select name="col_num" class="form-select">
-                {% for col in data.cols_num %}
-                    <option value="{{ col }}" {% if col == data.col_num_sel %}selected{% endif %}>{{ col }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-md-5">
-            <label class="form-label fw-bold">Variable Cualitativa (para Frecuencias):</label>
-            <select name="col_cat" class="form-select">
-                {% for col in data.cols_cat %}
-                    <option value="{{ col }}" {% if col == data.col_cat_sel %}selected{% endif %}>{{ col }}</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="col-md-2 d-flex align-items-end">
-            <button type="submit" class="btn btn-primary w-100">Filtrar / Calcular</button>
-        </div>
-    </form>
+<!-- Archivo preparado en 1. Preparación -->
+<div class="card shadow-sm mb-4 border-0" id="cardArchivoDescriptiva">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Archivo</h3>
+    </div>
+    <div class="card-body p-4">
+        {% if archivos_preparados %}
+        <form method="POST" action="{% url 'seleccionar_dataset' %}" class="row g-2 align-items-center mb-0">
+            {% csrf_token %}
+            <div class="col-12 col-md-6">
+                <select class="form-select" name="dataset_nombre" aria-label="Archivo preparado en 1. Preparación">
+                    {% for d in archivos_preparados %}
+                    <option value="{{ d }}"{% if d == dataset_activo %} selected{% endif %}>{{ d }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-auto">
+                <button class="btn btn-primary px-4" type="submit">Usar</button>
+            </div>
+        </form>
+        <p class="small text-muted mt-2 mb-0">Solo aparecen los archivos con tabla de trabajo armada en 1. Preparación.</p>
+        {% endif %}
+        {% if not columnas %}
+        <p class="small text-muted {% if archivos_preparados %}mt-3 {% endif %}mb-2">«{{ dataset_activo }}» no tiene tabla de trabajo. Armá la tabla de trabajo en 1. Preparación para describir sus columnas.</p>
+        <a class="btn btn-primary px-4" href="{% url 'modulo1' %}">Ir a 1. Preparación</a>
+        {% endif %}
+    </div>
+</div>
+<!-- fin cardArchivoDescriptiva -->
 
-    <div class="row">
-        <div class="col-md-6">
-            <h5>Medidas Estadísticas ({{ data.col_num_sel }})</h5>
-            <ul class="list-group mb-3">
-                <li class="list-group-item d-flex justify-content-between"><span>Conteo (n):</span> <strong>{{ data.stats_num.n }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Media (Promedio):</span> <strong>{{ data.stats_num.media }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Mediana:</span> <strong>{{ data.stats_num.mediana }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Moda:</span> <strong>{{ data.stats_num.moda }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Mínimo / Máximo:</span> <strong>{{ data.stats_num.min }} / {{ data.stats_num.max }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Varianza / Desvío Std:</span> <strong>{{ data.stats_num.varianza }} / {{ data.stats_num.std }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Coeficiente de Variación (CV):</span> <strong>{{ data.stats_num.cv }}%</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Rango Intercuartílico (RIC):</span> <strong>{{ data.stats_num.ric }} (Q1: {{ data.stats_num.q1 }}, Q3: {{ data.stats_num.q3 }})</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Coeficiente de Asimetría:</span> <strong>{{ data.stats_num.asimetria }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between text-danger"><span>Outliers detectados (1.5*RIC):</span> <strong>{{ data.stats_num.outliers_count }}</strong></li>
-            </ul>
+{% if columnas %}
+<!-- Tabla de trabajo (columnas y filas elegidas en 1. Preparación) -->
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardTablaDescriptiva">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Tabla de trabajo</h3>
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <a class="btn btn-outline-primary btn-sm" id="btnEditarTabla" href="{% url 'modulo1' %}?editar=1#cardTablaTrabajo">Editar tabla</a>
+            <a class="btn btn-primary px-4" id="btnExportarInforme" href="{% url 'informe_unidad2' %}" target="_blank" rel="noopener">Exportar Informe</a>
         </div>
-        <div class="col-md-6">
-            <h5>Histograma y Ojiva Acumulada</h5>
-            <canvas id="chartHist" height="180"></canvas>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        <p class="small text-muted mb-2">n = {{ n }} registros · {{ columnas|length }} atributos activos · se muestran los primeros {{ filas|length }}.</p>
+        <div class="table-responsive" style="max-height: 420px; overflow: auto;">
+            <table class="table table-sm table-striped table-hover align-middle mb-0 text-start" id="tablaDescriptiva">
+                <thead class="table-light" style="position: sticky; top: 0;">
+                    <tr>{% for c in columnas %}<th>{{ c.nombre }}<br><small class="text-muted fw-normal">{{ c.tipo }}</small></th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    {% for fila in filas %}
+                    <tr>{% for v in fila %}<td>{{ v }}</td>{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 </div>
-
-<script>
-    const ctx = document.getElementById('chartHist').getContext('2d');
-    new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: {{ data.chart_hist.labels|safe }},
-            datasets: [{
-                label: 'Frecuencia Absoluta',
-                data: {{ data.chart_hist.frecuencias|safe }},
-                backgroundColor: 'rgba(54, 162, 235, 0.6)',
-                borderColor: 'rgba(54, 162, 235, 1)',
-                borderWidth: 1
-            }]
-        },
-        options: { responsive: true, scales: { y: { beginAtZero: true } } }
-    });
-</script>
+<!-- fin cardTablaDescriptiva -->
+{% endif %}
 {% endblock %}

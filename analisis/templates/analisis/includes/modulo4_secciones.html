@@ -1,0 +1,49 @@
+{% for s in secciones %}
+<!-- {{ s.titulo }}: una card por resultado, con Limpiar y su gráfico a pedido -->
+<div class="card shadow-sm mb-4 border-0" id="sec{{ s.id }}">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">{{ s.titulo }}</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted">{{ s.texto }}</p>
+        {% for t in s.tarjetas %}
+        <div class="border rounded p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <p class="fw-semibold mb-0">{{ t.titulo }}</p>
+                <form method="POST" action="{% url 'calcular_modulo4' %}" class="mb-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="pagina" value="{{ pagina }}">
+                    <input type="hidden" name="accion" value="quitar">
+                    <input type="hidden" name="objetivo" value="{{ s.accion }}">
+                    <button class="btn btn-cancelar btn-sm" type="submit">Limpiar</button>
+                </form>
+            </div>
+            {% include 'analisis/includes/modulo3_cuerpo.html' %}
+            {% if t.imagen %}
+            <img class="img-fluid" src="{{ t.imagen }}" alt="{{ s.grafico }}: {{ t.titulo }}">
+            {% elif s.grafico %}
+            <form method="POST" action="{% url 'calcular_modulo4' %}" class="mb-0">
+                {% csrf_token %}
+                <input type="hidden" name="pagina" value="{{ pagina }}">
+                <input type="hidden" name="accion" value="grafico">
+                <input type="hidden" name="objetivo" value="{{ s.accion }}">
+                <button class="btn btn-primary px-4" type="submit">{{ s.grafico }}</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% if s.error %}<p class="small text-danger mb-2">{{ s.error }}</p>{% endif %}
+        {% if s.aviso %}
+        <p class="small text-muted mb-0">{{ s.aviso }} <a href="{% url 'modulo4' %}">Ir a la definición</a></p>
+        {% elif not s.tarjetas %}
+        <form method="POST" action="{% url 'calcular_modulo4' %}" class="mb-0">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="{{ pagina }}">
+            <input type="hidden" name="accion" value="{{ s.accion }}">
+            <button class="btn btn-primary px-4" type="submit">{{ s.boton }}</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+<!-- fin sec{{ s.id }} -->
+{% endfor %}

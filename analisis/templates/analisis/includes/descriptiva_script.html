@@ -1,0 +1,31 @@
+<script>
+(function () {
+    // Every action is sent with fetch and only the page's result sections are replaced: the page keeps its
+    // scroll position (never reloads, never jumps to an anchor).
+    const zona = document.getElementById('zonaDescriptiva');
+    if (!zona) return;
+    zona.addEventListener('submit', async function (e) {
+        const form = e.target;
+        e.preventDefault();
+        const datos = new FormData(form);
+        if (e.submitter && e.submitter.name) datos.append(e.submitter.name, e.submitter.value);
+        const y = window.scrollY;
+        try {
+            const r = await fetch(form.action, {method: 'POST', body: datos, headers: {'X-Requested-With': 'fetch'}});
+            if (!r.ok) throw new Error(r.status);
+            zona.innerHTML = await r.text();
+        } catch (err) {
+            form.submit();
+            return;
+        }
+        window.scrollTo(0, y);
+    });
+    zona.addEventListener('click', function (e) {
+        // 'Nueva frecuencia absoluta' only shows the column picker in place
+        const boton = e.target.closest('#btnNuevaAbsoluta');
+        if (!boton) return;
+        document.getElementById('formNuevaAbsoluta').classList.remove('d-none');
+        boton.classList.add('d-none');
+    });
+})();
+</script>

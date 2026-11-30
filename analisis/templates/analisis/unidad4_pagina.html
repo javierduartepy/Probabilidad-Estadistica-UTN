@@ -1,0 +1,15 @@
+{% extends 'analisis/base.html' %}
+{% block content %}
+{% include 'analisis/includes/modulo4_encabezado.html' %}
+{% if columnas %}
+<p class="small text-muted mb-3">{{ descripcion }}</p>
+<!-- Resultados (la definición está en 4. Probabilidad y Teorema de Bayes): cada acción se resuelve en el lugar, sin recargar ni mover la página -->
+<div id="zonaModulo4">
+{% include 'analisis/includes/modulo4_zona.html' %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% include 'analisis/includes/modulo4_script.html' %}
+{% endblock %}

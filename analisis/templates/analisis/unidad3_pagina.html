@@ -1,0 +1,15 @@
+{% extends 'analisis/base.html' %}
+{% block content %}
+{% include 'analisis/includes/modulo3_encabezado.html' %}
+{% if columnas %}
+<p class="small text-muted mb-3">{{ descripcion }}</p>
+<!-- Resultados: cada acción se resuelve en el lugar, sin recargar ni mover la página -->
+<div id="zonaModulo3">
+{% include 'analisis/includes/modulo3_secciones.html' %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% include 'analisis/includes/modulo3_script.html' %}
+{% endblock %}

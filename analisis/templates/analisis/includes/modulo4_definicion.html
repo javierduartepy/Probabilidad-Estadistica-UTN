@@ -1,0 +1,55 @@
+<!-- Definición: evento B (el mismo de 3. Conteo y Probabilidad) y partición E₁ … Eₖ -->
+<div class="card shadow-sm mb-4 border-0" id="cardDefinicion">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Definición</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-2">El experimento es elegir al azar una fila de la tabla de trabajo. Todos los cálculos de este módulo usan esta definición.</p>
+        <ul class="small text-muted mb-3">
+            <li><strong>B</strong> es el «éxito»: una fila cumple B cuando en la columna elegida tiene el valor elegido. Es el mismo evento B de 3. Conteo y Probabilidad: si lo cambiás acá, cambia también allí.</li>
+            <li><strong>Partición</strong>: las categorías E₁ … Eₖ de una columna categórica. Las filas sin dato en esa columna quedan fuera del cálculo y se informa cuántas son. El orden es opcional: categorías de menor a mayor separadas por comas; vacío = orden alfabético o numérico.</li>
+        </ul>
+        {% if def_b_texto or def_particion_texto %}
+        <div class="border rounded p-3 mb-3">
+            {% if def_b_texto %}<p class="mb-1"><strong>{{ def_b_texto }}</strong> · una fila es «éxito» cuando cumple esta condición.</p>{% endif %}
+            {% if def_particion_texto %}<p class="mb-0"><strong>{{ def_particion_texto }}</strong></p>{% endif %}
+        </div>
+        {% endif %}
+        {% if def_falta %}<p class="small text-danger mb-3">{{ def_falta }}</p>{% endif %}
+        {% if definicion_error %}<p class="small text-danger mb-2">{{ definicion_error }}</p>{% endif %}
+        {% if def_columnas %}
+        <form method="POST" action="{% url 'calcular_modulo4' %}" class="row g-2 align-items-end mb-0" id="formDefinicion">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="{{ pagina }}">
+            <input type="hidden" name="accion" value="definir">
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selDefBColumna">Columna de B</label>
+                <select class="form-select" id="selDefBColumna" name="b_columna" data-valores="selDefBValor">
+                    {% for c in def_columnas %}<option value="{{ c }}"{% if c == def_sel.b_columna %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selDefBValor">Valor que cuenta como B</label>
+                <select class="form-select" id="selDefBValor" name="b_valor">
+                    {% for v in def_sel.b_valores %}<option value="{{ v }}"{% if v == def_sel.b_valor %} selected{% endif %}>{{ v }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selDefParticion">Columna de la partición</label>
+                <select class="form-select" id="selDefParticion" name="particion" data-orden="inputDefOrden">
+                    {% for c in def_columnas %}<option value="{{ c }}"{% if c == def_sel.particion %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="inputDefOrden">Orden de las categorías (opcional)</label>
+                <input class="form-control" type="text" id="inputDefOrden" name="orden" value="{{ def_sel.orden }}" placeholder="vacío = orden alfabético o numérico">
+            </div>
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">Guardar definición</button></div>
+        </form>
+        {{ def_categorias|json_script:"categoriasModulo4" }}
+        {% else %}
+        <p class="small text-muted mb-0">La tabla de trabajo no tiene columnas con pocas categorías para definir B y la partición. Agregá una en 1. Preparación.</p>
+        {% endif %}
+    </div>
+</div>
+<!-- fin cardDefinicion -->

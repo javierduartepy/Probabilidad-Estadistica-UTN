@@ -1,0 +1,101 @@
+<!-- Frecuencia absoluta -->
+<div class="card shadow-sm mb-4 border-0" id="secFrecAbsoluta">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Frecuencia absoluta</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted">La frecuencia absoluta f<sub>i</sub> indica cuántas observaciones pertenecen a cada categoría: Σ f<sub>i</sub> = n (<code>value_counts()</code>). Gráfico de barras: f<sub>i</sub> de cada categoría, en el orden de la tabla.</p>
+        {% for a in absolutas %}
+        <div class="border rounded p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <p class="fw-semibold mb-0">{{ a.columna }}: {{ a.resumen }}</p>
+                <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="pagina" value="frecuencias">
+                    <input type="hidden" name="accion" value="quitar_absoluta">
+                    <input type="hidden" name="columna" value="{{ a.columna }}">
+                    <button class="btn btn-cancelar btn-sm" type="submit">Eliminar</button>
+                </form>
+            </div>
+            <div class="table-responsive" style="max-height: 260px; overflow: auto;">
+                <table class="table table-sm table-striped align-middle mb-2 text-start">
+                    <thead class="table-light"><tr><th>{{ a.columna }}</th><th class="text-end">fi</th></tr></thead>
+                    <tbody>{% for f in a.filas %}<tr><td>{{ f.categoria }}</td><td class="text-end">{{ f.fi }}</td></tr>{% endfor %}</tbody>
+                </table>
+            </div>
+            <p class="small mb-0">Control de suma: {{ a.suma_fi }} · Cantidad total de registros: {{ a.n }}{% if a.vacios %} · {{ a.vacios }} registro{{ a.vacios|pluralize }} vacío{{ a.vacios|pluralize }} no se cuenta{{ a.vacios|pluralize:"n" }}{% endif %}</p>
+            {% if a.grafico %}
+            <div class="mt-3"><img class="img-fluid" src="{{ a.grafico }}" alt="Gráfico de barras de {{ a.columna }}"></div>
+            {% else %}
+            <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0 mt-2">
+                {% csrf_token %}
+                <input type="hidden" name="pagina" value="frecuencias">
+                <input type="hidden" name="accion" value="grafico_absoluta">
+                <input type="hidden" name="columna" value="{{ a.columna }}">
+                <button class="btn btn-primary px-4" type="submit">Gráfico de barras</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% if error.seccion == 'absoluta' %}<p class="small text-danger mb-2">{{ error.texto }}</p>{% endif %}
+        <form method="POST" action="{% url 'calcular_unidad2' %}" id="formNuevaAbsoluta"
+              class="row g-2 align-items-center mb-0{% if absolutas and error.seccion != 'absoluta' %} d-none{% endif %}">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="frecuencias">
+            <input type="hidden" name="accion" value="absoluta">
+            <div class="col-12 col-md-6">
+                <select class="form-select" name="columna" aria-label="Columna para la frecuencia absoluta">
+                    {% for c in columnas %}<option value="{{ c.nombre }}"{% if elegida.seccion == 'absoluta' and c.nombre == elegida.columna %} selected{% endif %}>{{ c.nombre }} ({{ c.tipo }})</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">Calcular</button></div>
+        </form>
+        {% if absolutas and error.seccion != 'absoluta' %}
+        <button class="btn btn-primary px-4" type="button" id="btnNuevaAbsoluta">Nueva frecuencia absoluta</button>
+        {% endif %}
+    </div>
+</div>
+<!-- fin secFrecAbsoluta -->
+
+<!-- Frecuencia relativa y porcentaje -->
+<div class="card shadow-sm mb-4 border-0" id="secFrecRelativa">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Frecuencia relativa</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted">h<sub>i</sub> = f<sub>i</sub> / n (en decimal, suma 1.0) y % = h<sub>i</sub> × 100 (suma 100.0), con <code>value_counts(normalize=True)</code>.</p>
+        {% if error.seccion == 'relativa' %}<p class="small text-danger mb-2">{{ error.texto }}</p>{% endif %}
+        {% for a in absolutas %}
+        <div class="border rounded p-3 mb-3">
+            <p class="fw-semibold mb-2">{{ a.columna }}</p>
+            <div class="row g-3">
+                {% for r in a.relativas %}
+                <div class="col-12 col-md-6">
+                    {% if r.hecha %}
+                    <div class="table-responsive" style="max-height: 260px; overflow: auto;">
+                        <table class="table table-sm table-striped align-middle mb-2 text-start">
+                            <thead class="table-light"><tr><th>{{ a.columna }}</th><th class="text-end">{{ r.encabezado }}</th></tr></thead>
+                            <tbody>{% for categoria, valor in r.filas %}<tr><td>{{ categoria }}</td><td class="text-end">{{ valor }}</td></tr>{% endfor %}</tbody>
+                        </table>
+                    </div>
+                    <p class="small mb-0">{{ r.suma }}</p>
+                    {% else %}
+                    <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0">
+                        {% csrf_token %}
+                        <input type="hidden" name="pagina" value="frecuencias">
+                        <input type="hidden" name="accion" value="relativa">
+                        <input type="hidden" name="columna" value="{{ a.columna }}">
+                        <input type="hidden" name="tipo" value="{{ r.clave }}">
+                        <button class="btn btn-primary px-4" type="submit">{{ r.boton }}</button>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% empty %}
+        <p class="small text-muted mb-0">Calculá primero una frecuencia absoluta para trabajar con ella acá.</p>
+        {% endfor %}
+    </div>
+</div>
+<!-- fin secFrecRelativa -->

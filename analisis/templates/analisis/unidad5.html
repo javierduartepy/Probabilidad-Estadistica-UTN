@@ -1,61 +1,42 @@
 {% extends 'analisis/base.html' %}
-{% include 'analisis/includes/barra_filtros.html' %}
 {% block content %}
-<div class="card shadow-sm p-4">
-    <h2 class="h4 text-primary mb-0">5. Modelos</h2>
-    <p class="text-secondary fw-semibold mb-2">Variables aleatorias discretas y modelos de probabilidad</p>
-    <p class="text-muted">Modelado de fenómenos discretos (Binomial / Poisson) y contraste empírico computacional.</p>
+{% include 'analisis/includes/modulo5_encabezado.html' %}
 
-    <div class="row mb-4">
-        <div class="col-md-12">
-            <div class="card bg-light p-3">
-                <p class="mb-1">Fenómeno analizado: <strong>{{ data.evento_desc }}</strong></p>
-                <p class="mb-1">Probabilidad de éxito estimada (p): <strong>{{ data.p_emp }}</strong> | Ensayos (n): <strong>{{ data.n_ensayos }}</strong></p>
-                <p class="mb-0">Esperanza Matemática E(X): <strong>{{ data.esperanza }}</strong> | Varianza V(X): <strong>{{ data.varianza }}</strong></p>
-            </div>
+{% if columnas %}
+<!-- Definición arriba de todo; cada acción se resuelve en el lugar -->
+<div id="zonaModulo5">
+{% include 'analisis/includes/modulo5_zona.html' %}
+</div>
+
+<!-- Tabla de trabajo (la de 1. Preparación, la misma de los módulos 2 a 4) -->
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardTablaModulo5">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Tabla de trabajo</h3>
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <a class="btn btn-outline-primary btn-sm" id="btnEditarTablaModulo5" href="{% url 'modulo1' %}?editar=1#cardTablaTrabajo">Editar tabla</a>
+            <a class="btn btn-primary px-4" id="btnExportarInforme" href="{% url 'informe_modulo5' %}" target="_blank" rel="noopener">Exportar Informe</a>
         </div>
     </div>
-
-    <div class="row">
-        <div class="col-md-6">
-            <h5>Tabla Comparativa (Teórica vs Simulación)</h5>
-            <div class="table-responsive" style="max-height: 300px; overflow-y: auto;">
-                <table class="table table-sm table-striped">
-                    <thead>
-                        <tr><th>k (Éxitos)</th><th>Binomial Teórica</th><th>Simulada (10k)</th><th>Poisson Teórica</th></tr>
-                    </thead>
-                    <tbody>
-                        {% for fila in data.tabla_comparativa %}
-                        <tr>
-                            <td>{{ fila.k }}</td>
-                            <td>{{ fila.teorica_binom }}</td>
-                            <td>{{ fila.simulada_emp }}</td>
-                            <td>{{ fila.teorica_poisson }}</td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        <div class="col-md-6">
-            <h5>Gráfico Comparativo de Frecuencias</h5>
-            <canvas id="chartDiscreta" height="160"></canvas>
+    <div class="card-body p-4" style="min-width: 0;">
+        <p class="small text-muted mb-2">Todos los cálculos de este módulo usan esta tabla: n = {{ n }} registros · {{ columnas|length }} atributos activos · se muestran los primeros {{ filas|length }}.</p>
+        <div class="table-responsive" style="max-height: 420px; overflow: auto;">
+            <table class="table table-sm table-striped table-hover align-middle mb-0 text-start" id="tablaModulo5">
+                <thead class="table-light" style="position: sticky; top: 0;">
+                    <tr>{% for c in columnas %}<th>{{ c.nombre }}<br><small class="text-muted fw-normal">{{ c.tipo }}</small></th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    {% for fila in filas %}
+                    <tr>{% for v in fila %}<td>{{ v }}</td>{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 </div>
+<!-- fin cardTablaModulo5 -->
+{% endif %}
+{% endblock %}
 
-<script>
-    const ctxD = document.getElementById('chartDiscreta').getContext('2d');
-    new Chart(ctxD, {
-        type: 'bar',
-        data: {
-            labels: {{ data.chart_data.labels|safe }},
-            datasets: [
-                { label: 'Binomial Teórica', data: {{ data.chart_data.teorica|safe }}, backgroundColor: 'rgba(54, 162, 235, 0.6)' },
-                { label: 'Simulada (10.000 iteraciones)', data: {{ data.chart_data.simulada|safe }}, backgroundColor: 'rgba(255, 99, 132, 0.6)' }
-            ]
-        },
-        options: { responsive: true, scales: { y: { beginAtZero: true } } }
-    });
-</script>
+{% block scripts %}
+{% include 'analisis/includes/modulo5_script.html' %}
 {% endblock %}

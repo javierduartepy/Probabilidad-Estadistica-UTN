@@ -1,0 +1,70 @@
+<!-- Comparar grupos: una card por comparación (grupo × numérica), con Limpiar -->
+<div class="card shadow-sm mb-4 border-0" id="secGrupos">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Comparar grupos</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted">Resumen de una columna numérica por cada categoría (<code>.groupby(grupo)[numérica]</code>): casos con dato (count), media, mediana, desvío estándar poblacional (ddof=0, divide por n) y muestral (ddof=1, divide por n − 1), y CV % = (desvío / media) × 100 con cada uno, ordenado de mayor a menor media. La mayor heterogeneidad relativa usa el CV poblacional. Con menos de 2 casos o media 0 el CV no se calcula (—). Los vacíos no se cuentan. Diagrama de caja: una caja por grupo con los mismos casos de la tabla.</p>
+        {% for g in grupos %}
+        <div class="border rounded p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                <p class="fw-semibold mb-0">{{ g.titulo }}</p>
+                <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="pagina" value="grupos">
+                    <input type="hidden" name="accion" value="quitar_grupos">
+                    <input type="hidden" name="columna" value="{{ g.grupo }}">
+                    <input type="hidden" name="numerica" value="{{ g.numerica }}">
+                    <button class="btn btn-cancelar btn-sm" type="submit">Limpiar</button>
+                </form>
+            </div>
+            <div class="table-responsive" style="max-height: 320px; overflow: auto;">
+                <table class="table table-sm table-striped align-middle mb-2 text-start">
+                    <thead class="table-light"><tr><th>Grupo</th><th class="text-end">Casos (count)</th><th class="text-end">Media (mean)</th><th class="text-end">Mediana (median)</th><th class="text-end">Desvío poblacional (ddof=0)</th><th class="text-end">Desvío muestral (ddof=1)</th><th class="text-end">CV % poblacional</th><th class="text-end">CV % muestral</th></tr></thead>
+                    <tbody>{% for f in g.filas %}<tr><td>{{ f.grupo }}</td><td class="text-end">{{ f.count }}</td><td class="text-end">{{ f.mean }}</td><td class="text-end">{{ f.median }}</td><td class="text-end">{{ f.std_pob }}</td><td class="text-end">{{ f.std_mue }}</td><td class="text-end">{{ f.cv_pob }}</td><td class="text-end">{{ f.cv_mue }}</td></tr>{% endfor %}</tbody>
+                </table>
+            </div>
+            <ul class="list-unstyled mb-0">
+                <li>{{ g.mayor_media }}</li>
+                <li>{{ g.mayor_cv }}</li>
+            </ul>
+            {% if g.grafico %}
+            <div class="mt-3"><img class="img-fluid" src="{{ g.grafico }}" alt="Diagrama de caja de {{ g.numerica }} según {{ g.grupo }}"></div>
+            {% else %}
+            <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0 mt-2">
+                {% csrf_token %}
+                <input type="hidden" name="pagina" value="grupos">
+                <input type="hidden" name="accion" value="grafico_grupos">
+                <input type="hidden" name="columna" value="{{ g.grupo }}">
+                <input type="hidden" name="numerica" value="{{ g.numerica }}">
+                <button class="btn btn-primary px-4" type="submit">Diagrama de caja</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% if error.seccion == 'grupos' %}<p class="small text-danger mb-2">{{ error.texto }}</p>{% endif %}
+        {% if not agrupables %}
+        <p class="small text-muted mb-0">La tabla de trabajo no tiene columnas categóricas para agrupar.</p>
+        {% elif not numericas %}
+        <p class="small text-muted mb-0">La tabla de trabajo no tiene columnas numéricas para resumir.</p>
+        {% else %}
+        <form method="POST" action="{% url 'calcular_unidad2' %}" class="row g-2 align-items-center mb-0">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="grupos">
+            <input type="hidden" name="accion" value="grupos">
+            <div class="col-12 col-md-4">
+                <select class="form-select" name="columna" aria-label="Columna de agrupación (categórica)">
+                    {% for c in agrupables %}<option value="{{ c }}"{% if elegida.seccion == 'grupos' and c == elegida.columna %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-4">
+                <select class="form-select" name="numerica" aria-label="Columna a resumir (numérica)">
+                    {% for c in numericas %}<option value="{{ c }}"{% if elegida.seccion == 'grupos' and c == elegida.opcion %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">Comparar</button></div>
+        </form>
+        {% endif %}
+    </div>
+</div>
+<!-- fin secGrupos -->

@@ -1,45 +1,132 @@
 {% extends 'analisis/base.html' %}
-{% include 'analisis/includes/barra_filtros.html' %}
 {% block content %}
-<div class="card shadow-sm p-4">
-    <h2 class="h4 text-primary mb-0">3. Probabilidad</h2>
-    <p class="text-secondary fw-semibold mb-2">Conteo y probabilidad en la población</p>
-    <p class="text-muted">Variaciones, permutaciones y combinaciones aplicadas a problemas de programación y al dataset.</p>
+{% include 'analisis/includes/modulo3_encabezado.html' %}
 
-    <form method="GET" class="row g-3 bg-light p-3 rounded mb-4">
-        <div class="col-md-5">
-            <label class="form-label fw-bold">Total de elementos (n):</label>
-            <input type="number" name="n" class="form-control" value="{{ data.interactivo.n }}" min="1" max="50">
+{% if columnas %}
+<!-- Tabla de trabajo (la de 1. Preparación, la misma de 2. Descriptiva) -->
+<div class="card shadow-sm mb-4 border-0" style="min-width: 0;" id="cardTablaModulo3">
+    <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center flex-wrap gap-2" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Tabla de trabajo</h3>
+        <div class="d-flex align-items-center flex-wrap gap-2">
+            <a class="btn btn-outline-primary btn-sm" id="btnEditarTablaModulo3" href="{% url 'modulo1' %}?editar=1#cardTablaTrabajo">Editar tabla</a>
+            <a class="btn btn-primary px-4" id="btnExportarInforme" href="{% url 'informe_modulo3' %}" target="_blank" rel="noopener">Exportar Informe</a>
         </div>
-        <div class="col-md-5">
-            <label class="form-label fw-bold">Elementos a seleccionar (r):</label>
-            <input type="number" name="r" class="form-control" value="{{ data.interactivo.r }}" min="1" max="20">
-        </div>
-        <div class="col-md-2 d-flex align-items-end">
-            <button type="submit" class="btn btn-primary w-100">Calcular Conteo</button>
-        </div>
-    </form>
-
-    <div class="row">
-        <div class="col-md-6">
-            <h5>Resultados Interactivos (n={{ data.interactivo.n }}, r={{ data.interactivo.r }})</h5>
-            <ul class="list-group">
-                <li class="list-group-item d-flex justify-content-between"><span>Permutaciones Simples (P_n):</span> <strong>{{ data.interactivo.perm_simple }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Variaciones Simples V(n,r):</span> <strong>{{ data.interactivo.var_simple }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Variaciones con Repetición VR(n,r):</span> <strong>{{ data.interactivo.var_rep }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Combinaciones Simples C(n,r):</span> <strong>{{ data.interactivo.comb_simple }}</strong></li>
-                <li class="list-group-item d-flex justify-content-between"><span>Combinaciones con Repetición CR(n,r):</span> <strong>{{ data.interactivo.comb_rep }}</strong></li>
-            </ul>
-        </div>
-        <div class="col-md-6">
-            <div class="card bg-secondary text-white p-3">
-                <h5>Aplicación al Dataset Real</h5>
-                <p class="mb-1">Registros totales analizados: <strong>{{ data.dataset_comb.total_registros }}</strong></p>
-                <p class="mb-1">Comités de 3 funcionarios (sin orden): <strong>{{ data.dataset_comb.comite_3_sin_orden }}</strong></p>
-                <p class="mb-1">Ministerios distintos detectados: <strong>{{ data.dataset_comb.n_ministerios }}</strong></p>
-                <p class="mb-0">Combinaciones de 3 ministerios: <strong>{{ data.dataset_comb.comb_ministerios_3 }}</strong></p>
-            </div>
+    </div>
+    <div class="card-body p-4" style="min-width: 0;">
+        <p class="small text-muted mb-2">Todos los cálculos de este módulo usan esta tabla: n = {{ n }} registros · {{ columnas|length }} atributos activos · se muestran los primeros {{ filas|length }}.</p>
+        <div class="table-responsive" style="max-height: 420px; overflow: auto;">
+            <table class="table table-sm table-striped table-hover align-middle mb-0 text-start" id="tablaModulo3">
+                <thead class="table-light" style="position: sticky; top: 0;">
+                    <tr>{% for c in columnas %}<th>{{ c.nombre }}<br><small class="text-muted fw-normal">{{ c.tipo }}</small></th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                    {% for fila in filas %}
+                    <tr>{% for v in fila %}<td>{{ v }}</td>{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
     </div>
 </div>
+<!-- fin cardTablaModulo3 -->
+
+<!-- Experimento y eventos A y B -->
+<div class="card shadow-sm mb-4 border-0" id="cardEventos">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Experimento y eventos</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-2">El experimento es elegir al azar una fila de la tabla de trabajo. El espacio muestral Ω son todas sus filas (n = {{ n }}) y la probabilidad de un evento es la cantidad de filas donde ocurre dividida por n (su frecuencia relativa).</p>
+        <ul class="small text-muted mb-3">
+            <li><strong>B</strong> es el «éxito» que querés estudiar: una fila cumple B cuando en la columna elegida tiene el valor elegido.</li>
+            <li><strong>A</strong> es un grupo con el que comparás: una fila cumple A cuando en su columna tiene la categoría elegida.</li>
+        </ul>
+        {% if evento_texto %}
+        <div class="border rounded p-3 mb-3">
+            <p class="mb-1"><strong>{{ evento_texto.b }}</strong> · una fila es «éxito» cuando su «{{ evento.b_columna }}» vale «{{ evento.b_valor }}».</p>
+            <p class="mb-0"><strong>{{ evento_texto.a }}</strong> · una fila está en el grupo A cuando su «{{ evento.a_columna }}» vale «{{ evento.a_valor }}».</p>
+        </div>
+        {% else %}
+        <p class="small text-danger mb-3">Todavía no hay eventos definidos: elegilos para calcular proporciones, probabilidades, conteo y simulación.</p>
+        {% endif %}
+        {% if eventos_columnas %}
+        <form method="POST" action="{% url 'calcular_modulo3' %}" class="row g-2 align-items-end mb-0" id="formEventos">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="principal">
+            <input type="hidden" name="accion" value="evento">
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selBColumna">Columna de B</label>
+                <select class="form-select" id="selBColumna" name="b_columna" data-valores="selBValor">
+                    {% for c in eventos_columnas %}<option value="{{ c }}"{% if c == evento_sel.b_columna %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selBValor">Valor que cuenta como B</label>
+                <select class="form-select" id="selBValor" name="b_valor">
+                    {% for v in evento_sel.b_valores %}<option value="{{ v }}"{% if v == evento_sel.b_valor %} selected{% endif %}>{{ v }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selAColumna">Columna de A (grupo)</label>
+                <select class="form-select" id="selAColumna" name="a_columna" data-valores="selAValor">
+                    {% for c in eventos_columnas %}<option value="{{ c }}"{% if c == evento_sel.a_columna %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="selAValor">Categoría de A</label>
+                <select class="form-select" id="selAValor" name="a_valor">
+                    {% for v in evento_sel.a_valores %}<option value="{{ v }}"{% if v == evento_sel.a_valor %} selected{% endif %}>{{ v }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">Guardar eventos</button></div>
+        </form>
+        {{ eventos_categorias|json_script:"categoriasEvento" }}
+        {% else %}
+        <p class="small text-muted mb-0">La tabla de trabajo no tiene columnas con pocas categorías para definir eventos. Agregá una en 1. Preparación.</p>
+        {% endif %}
+    </div>
+</div>
+<!-- fin cardEventos -->
+
+<!-- Semilla de la simulación -->
+<div class="card shadow-sm mb-4 border-0" id="cardSemilla">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Semilla</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted mb-3">Semilla: número fijo que hace reproducibles las simulaciones (la misma semilla repite exactamente los resultados). La simulación con reposición sortea filas con <code>rng = np.random.default_rng(semilla)</code>. Si no la cambiás se usa 12345.</p>
+        <form method="POST" action="{% url 'calcular_modulo3' %}" class="row g-2 align-items-end mb-0" id="formSemilla">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="principal">
+            <input type="hidden" name="accion" value="semilla">
+            <div class="col-12 col-md-3">
+                <label class="form-label small mb-1" for="inputSemilla">Semilla</label>
+                <input class="form-control" type="number" id="inputSemilla" name="semilla" value="{{ semilla }}" min="0" step="1">
+            </div>
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">Guardar semilla</button></div>
+        </form>
+    </div>
+</div>
+<!-- fin cardSemilla -->
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+    // Each event column fills its value selector with that column's categories
+    const datos = document.getElementById('categoriasEvento');
+    if (!datos) return;
+    const categorias = JSON.parse(datos.textContent);
+    document.querySelectorAll('#formEventos select[data-valores]').forEach(function (columna) {
+        columna.addEventListener('change', function () {
+            const valores = document.getElementById(columna.dataset.valores);
+            valores.innerHTML = '';
+            (categorias[columna.value] || []).forEach(function (v) {
+                valores.add(new Option(v, v));
+            });
+        });
+    });
+})();
+</script>
 {% endblock %}

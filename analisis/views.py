@@ -8,16 +8,12 @@ from django.shortcuts import render, redirect
 from django.contrib import messages
 from urllib.parse import urlencode
 from django.http import FileResponse, Http404, HttpResponse
+from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.views.decorators.http import require_POST
 from .services.data_loader import guardar_dataset, eliminar_dataset as borrar_dataset, obtener_df_filtrado, leer_archivo_con_meta, dataset_activo, listar_datasets, EXTENSIONES, ajustes_limpieza, aplicar_limpieza
 from .services import modulo1_preparacion
-from .services.unidad2_descriptiva import procesar_unidad2
-from .services.unidad3_combinatoria import procesar_unidad3
-from .services.unidad4_bayes import procesar_unidad4
-from .services.unidad5_discretas import procesar_unidad5
-from .services.unidad6_tcl import procesar_unidad6
-from .services.unidad7_inferencia import procesar_unidad7
+from .services import unidad2_descriptiva as descriptiva
 from .services.comparador import comparar_datasets
 import funciones as fn
 
@@ -559,6 +555,8 @@ def armar_tabla_modulo1(request):
                          if c in columnas and d.strip()}
         tablas[activo] = {'columnas': columnas, 'top': top, 'descripciones': descripciones}
         request.session['tabla_modulo1'] = tablas
+        if request.POST.get('volver') == 'modulo2':  # 'Editar tabla' opened from 2. Descriptiva
+            return redirect('modulo2')
     return redirect('modulo1')
 
 @require_POST
@@ -633,41 +631,108 @@ def descargar_df_pob(request, nombre):
         raise Http404('Archivo no encontrado')
     return FileResponse(open(ruta, 'rb'), as_attachment=True, filename=nombre, content_type='text/csv')
 
-def vista_unidad2(request):
+def _tabla_descriptiva(request):
+    """Work table of 1. Preparación for the active file (cleaning and top-bar filters applied, only the
+    chosen columns), its statistical types and the saved 2. Descriptiva results."""
     df, ctx = _contexto_base(request)
-    if df is None or len(df) == 0: return redirect('dashboard')
-    ctx['data'] = procesar_unidad2(df, request.GET.get('col_num'), request.GET.get('col_cat'))
+    activo = ctx['dataset_activo']
+    columnas = _columnas_tabla_trabajo(request, activo, df)
+    tipos = (request.session.get('registros_modulo1', {}).get(activo) or {}).get('tipos', {})
+    estado = request.session.get('descriptiva_modulo2', {}).get(activo) or descriptiva.estado_vacio()
+    return (df[columnas] if columnas else None), activo, tipos, estado, ctx
+
+# Submenu pages of 2. Descriptiva: page -> URL name (template unidad2_<page>.html, fragment
+# includes/descriptiva_<page>.html) and the section where an unknown action's error is shown.
+PAGINAS_DESCRIPTIVA = {'frecuencias': ('modulo2_frecuencias', 'absoluta'), 'medidas': ('modulo2_medidas', 'central'),
+                       'grupos': ('modulo2_grupos', 'grupos')}
+# Page of a section, for requests that do not say which page sent them (any other section is in Medidas)
+PAGINA_DE_SECCION = {'absoluta': 'frecuencias', 'relativa': 'frecuencias', 'grupos': 'grupos'}
+
+def _columnas_descriptiva(df):
+    return [{'nombre': c, 'tipo': descriptiva.tipo_columna(df[c])} for c in df.columns]
+
+def _contexto_resultados(df, tipos, estado):
+    """Context of a submenu page's result sections (also rendered alone after each in-place action)."""
+    return {'columnas': _columnas_descriptiva(df), 'numericas': descriptiva.columnas_numericas(df, tipos),
+            'agrupables': descriptiva.columnas_agrupacion(df, tipos), **descriptiva.resultados(estado, df, tipos)}
+
+def vista_unidad2(request):
+    """2. Descriptiva main page: the file and its work table (edited globally in 1. Preparación)."""
+    df, activo, _tipos, _estado, ctx = _tabla_descriptiva(request)
+    if ctx['dataset_activo'] is None: return redirect('dashboard')
+    tablas = request.session.get('tabla_modulo1', {})
+    ctx['archivos_preparados'] = [d for d in ctx['datasets_disponibles'] if (tablas.get(d) or {}).get('columnas')]
+    if df is not None:
+        vista = df.head((tablas.get(activo) or {}).get('top', 5))
+        ctx.update(columnas=_columnas_descriptiva(df), n=len(df),
+                   filas=vista.astype(object).where(vista.notna(), '').values.tolist())
     return render(request, 'analisis/unidad2.html', ctx)
 
-def vista_unidad3(request):
-    df, ctx = _contexto_base(request)
-    if df is None or len(df) == 0: return redirect('dashboard')
-    ctx['data'] = procesar_unidad3(df, int(request.GET.get('n', 10)), int(request.GET.get('r', 3)))
-    return render(request, 'analisis/unidad3.html', ctx)
+def _vista_pagina_descriptiva(request, pagina):
+    df, _activo, tipos, estado, ctx = _tabla_descriptiva(request)
+    if ctx['dataset_activo'] is None: return redirect('dashboard')
+    if df is not None:
+        ctx.update(_contexto_resultados(df, tipos, estado), n=len(df))
+    return render(request, f'analisis/unidad2_{pagina}.html', ctx)
 
-def vista_unidad4(request):
-    df, ctx = _contexto_base(request)
-    if df is None or len(df) == 0: return redirect('dashboard')
-    ctx['data'] = procesar_unidad4(df, request.GET.get('target'))
-    return render(request, 'analisis/unidad4.html', ctx)
+def vista_unidad2_frecuencias(request):
+    return _vista_pagina_descriptiva(request, 'frecuencias')
 
-def vista_unidad5(request):
-    df, ctx = _contexto_base(request)
-    if df is None or len(df) == 0: return redirect('dashboard')
-    ctx['data'] = procesar_unidad5(df, int(request.GET.get('n_ensayos', 10)))
-    return render(request, 'analisis/unidad5.html', ctx)
+def vista_unidad2_medidas(request):
+    return _vista_pagina_descriptiva(request, 'medidas')
 
-def vista_unidad6(request):
-    df, ctx = _contexto_base(request)
-    if df is None or len(df) == 0: return redirect('dashboard')
-    ctx['data'] = procesar_unidad6(df, request.GET.get('col_num'))
-    return render(request, 'analisis/unidad6.html', ctx)
+def vista_unidad2_grupos(request):
+    return _vista_pagina_descriptiva(request, 'grupos')
 
-def vista_unidad7(request):
-    df, ctx = _contexto_base(request)
-    if df is None or len(df) == 0: return redirect('dashboard')
-    ctx['data'] = procesar_unidad7(df, request.GET.get('col_num'))
-    return render(request, 'analisis/unidad7.html', ctx)
+def informe_unidad2(request):
+    """Exportar Informe: every result worked in 2. Descriptiva for the active file, recalculated on its
+    current work table, in one printable page (the browser's print dialog saves it as PDF)."""
+    df, _activo, tipos, estado, ctx = _tabla_descriptiva(request)
+    if ctx['dataset_activo'] is None: return redirect('dashboard')
+    if df is None: return redirect('modulo2')
+    resultados = descriptiva.resultados(estado, df, tipos)
+    # each section shown gets the next number (1, 2, 3...), in report order
+    mostradas = [s for s in ('absolutas', 'tendencia', 'dispersion', 'cv', 'grupos') if resultados.get(s)]
+    ctx.update(resultados, n=len(df), columnas=list(df.columns), fecha=timezone.localtime(),
+               hay_resultados=any(resultados.values()),
+               orden={s: i for i, s in enumerate(mostradas, start=1)})
+    return render(request, 'analisis/unidad2_informe.html', ctx)
+
+@require_POST
+def calcular_unidad2(request):
+    """One 2. Descriptiva action (calculate or remove a result), kept per file. A fetch request gets the
+    result sections of the sending page ('pagina') back to swap in place, so the page never reloads or
+    scrolls; otherwise it goes back to that page (never to an anchor)."""
+    df, activo, tipos, estado, _ctx = _tabla_descriptiva(request)
+    en_lugar = request.headers.get('X-Requested-With') == 'fetch'
+    accion, columna = request.POST.get('accion', ''), request.POST.get('columna', '')
+    # second column of the action: frequency type, central measure or numeric column of Comparar grupos
+    opcion = request.POST.get('tipo') or request.POST.get('medida') or request.POST.get('numerica', '')
+    pagina = request.POST.get('pagina', '')
+    if pagina not in PAGINAS_DESCRIPTIVA:
+        pagina = PAGINA_DE_SECCION.get(descriptiva.SECCIONES.get(accion), 'medidas')
+    url_pagina, seccion_defecto = PAGINAS_DESCRIPTIVA[pagina]
+    if df is None:
+        if en_lugar:
+            return HttpResponse('Armá la tabla de trabajo en 1. Preparación.', status=409)
+        messages.error(request, 'Armá la tabla de trabajo en 1. Preparación.')
+        return redirect(url_pagina)
+    error = None
+    try:
+        descriptiva.registrar(estado, df, tipos, accion, columna, opcion)
+    except ValueError as e:
+        error = {'seccion': descriptiva.SECCIONES.get(accion, seccion_defecto), 'texto': str(e)}
+    else:
+        guardados = request.session.get('descriptiva_modulo2', {})
+        guardados[activo] = estado
+        request.session['descriptiva_modulo2'] = guardados
+    if not en_lugar:
+        if error:
+            messages.error(request, error['texto'])
+        return redirect(url_pagina)
+    return render(request, f'analisis/includes/descriptiva_{pagina}.html',
+                  {**_contexto_resultados(df, tipos, estado), 'error': error,
+                   'elegida': {'seccion': descriptiva.SECCIONES.get(accion), 'columna': columna, 'opcion': opcion}})
 
 def vista_comparar(request):
     _, ctx = _contexto_base(request)

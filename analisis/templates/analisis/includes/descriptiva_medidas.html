@@ -1,0 +1,56 @@
+<!-- Medidas de tendencia central -->
+<div class="card shadow-sm mb-4 border-0" id="secTendencia">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">Medidas de tendencia central</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted">Media (<code>.mean()</code>): centro de equilibrio numérico · Mediana (<code>.median()</code>): valor central de los datos ordenados · Moda (<code>.mode()</code>): el valor más frecuente, puede haber varias. Media y mediana solo para columnas numéricas.</p>
+        {% for t in tendencia %}
+        <div class="border rounded p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                <p class="fw-semibold mb-0">{{ t.columna }}</p>
+                <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="pagina" value="medidas">
+                    <input type="hidden" name="accion" value="quitar_central">
+                    <input type="hidden" name="columna" value="{{ t.columna }}">
+                    <button class="btn btn-cancelar btn-sm" type="submit">Limpiar</button>
+                </form>
+            </div>
+            <ul class="list-unstyled mb-0">{% for m in t.medidas %}<li>{{ m.texto }}</li>{% endfor %}</ul>
+            {% if t.diferencia %}
+            <p class="mb-0 mt-2">{{ t.diferencia.texto }}<br>{{ t.diferencia.lectura }}</p>
+            {% elif t.puede_diferencia %}
+            <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0 mt-2">
+                {% csrf_token %}
+                <input type="hidden" name="pagina" value="medidas">
+                <input type="hidden" name="accion" value="diferencia">
+                <input type="hidden" name="columna" value="{{ t.columna }}">
+                <button class="btn btn-primary px-4" type="submit">Diferencia</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% if error.seccion == 'central' %}<p class="small text-danger mb-2">{{ error.texto }}</p>{% endif %}
+        <form method="POST" action="{% url 'calcular_unidad2' %}" class="row g-2 align-items-center mb-0">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="medidas">
+            <input type="hidden" name="accion" value="central">
+            <div class="col-12 col-md-6">
+                <select class="form-select" name="columna" aria-label="Columna para las medidas de tendencia central">
+                    {% for c in columnas %}<option value="{{ c.nombre }}"{% if elegida.seccion == 'central' and c.nombre == elegida.columna %} selected{% endif %}>{{ c.nombre }} ({{ c.tipo }})</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-auto d-flex flex-wrap gap-2">
+                <button class="btn btn-primary" type="submit" name="medida" value="media">Media</button>
+                <button class="btn btn-primary" type="submit" name="medida" value="mediana">Mediana</button>
+                <button class="btn btn-primary" type="submit" name="medida" value="moda">Moda</button>
+            </div>
+        </form>
+    </div>
+</div>
+<!-- fin secTendencia -->
+
+{% include 'analisis/includes/descriptiva_medida_numerica.html' with ident='secDispersion' accion='dispersion' titulo='Medidas de dispersión' tarjetas=dispersion ayuda='Rango: máximo − mínimo · Varianza: .var() · Desvío estándar: .std(), en la misma unidad que los datos. Cada una en dos versiones: poblacional (ddof=0, divide por n) y muestral (ddof=1, divide por n − 1). Solo columnas numéricas.' %}
+
+{% include 'analisis/includes/descriptiva_medida_numerica.html' with ident='secCoefVariacion' accion='cv' titulo='Coeficiente de variación' tarjetas=cv ayuda='CV = (desvío estándar / media) × 100: dispersión relativa al promedio, en %. Poblacional con el desvío ddof=0 (divide por n) y muestral con el desvío ddof=1 (divide por n − 1). Solo columnas numéricas con media distinta de 0.' %}

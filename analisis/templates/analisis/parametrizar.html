@@ -1,5 +1,4 @@
 {% extends 'analisis/base.html' %}
-{% block barra_superior %}{% endblock %}
 {% block content %}
 <!-- Encabezado de página -->
 <div class="mb-3">
@@ -28,7 +27,7 @@
         <div class="table-responsive">
             <table class="table table-sm align-middle mb-0 text-start" id="tablaRoles">
                 <thead class="table-light">
-                    <tr><th style="width: 60px;">Rol</th><th>Tipo</th><th>Uso en el TFI</th><th>Columna elegida</th></tr>
+                    <tr><th style="width: 60px;">Rol</th><th>Tipo</th><th>Uso</th><th>Columna elegida</th></tr>
                 </thead>
                 <tbody>
                     {% for r in roles_tabla %}
@@ -74,7 +73,7 @@
                             </select>
                             <div class="small mt-2">
                                 <p class="mb-1"><span class="badge bg-primary me-1">{{ r.rol }}</span> <strong>{{ r.tipo }}</strong></p>
-                                <p class="mb-2"><span class="fw-semibold">Uso en el TFI:</span> {{ r.uso }}</p>
+                                <p class="mb-2"><span class="fw-semibold">Uso:</span> {{ r.uso }}</p>
                                 <p class="mb-1">{{ r.explicacion }}</p>
                                 <p class="mb-1 fw-semibold">{{ r.elegi }}</p>
                                 <p class="mb-1"><span class="fw-semibold">Para qué:</span> {{ r.para }}{% if r.nota %} {{ r.nota }}{% endif %}</p>

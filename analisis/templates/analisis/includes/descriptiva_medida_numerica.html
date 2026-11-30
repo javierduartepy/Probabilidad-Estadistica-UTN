@@ -1,0 +1,41 @@
+<!-- {{ titulo }}: una card por columna numérica, con Limpiar -->
+<div class="card shadow-sm mb-4 border-0" id="{{ ident }}">
+    <div class="card-header bg-white py-3" style="border-left: 4px solid #0d6efd;">
+        <h3 class="h5 mb-0 fw-normal">{{ titulo }}</h3>
+    </div>
+    <div class="card-body p-4">
+        <p class="small text-muted">{{ ayuda }}</p>
+        {% for t in tarjetas %}
+        <div class="border rounded p-3 mb-3">
+            <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                <p class="fw-semibold mb-0">{{ t.columna }}</p>
+                <form method="POST" action="{% url 'calcular_unidad2' %}" class="mb-0">
+                    {% csrf_token %}
+                    <input type="hidden" name="pagina" value="medidas">
+                    <input type="hidden" name="accion" value="quitar_{{ accion }}">
+                    <input type="hidden" name="columna" value="{{ t.columna }}">
+                    <button class="btn btn-cancelar btn-sm" type="submit">Limpiar</button>
+                </form>
+            </div>
+            <ul class="list-unstyled mb-0">{% for linea in t.lineas %}<li>{{ linea }}</li>{% endfor %}</ul>
+        </div>
+        {% endfor %}
+        {% if error.seccion == accion %}<p class="small text-danger mb-2">{{ error.texto }}</p>{% endif %}
+        {% if numericas %}
+        <form method="POST" action="{% url 'calcular_unidad2' %}" class="row g-2 align-items-center mb-0">
+            {% csrf_token %}
+            <input type="hidden" name="pagina" value="medidas">
+            <input type="hidden" name="accion" value="{{ accion }}">
+            <div class="col-12 col-md-6">
+                <select class="form-select" name="columna" aria-label="Columna numérica para {{ titulo|lower }}">
+                    {% for c in numericas %}<option value="{{ c }}"{% if elegida.seccion == accion and c == elegida.columna %} selected{% endif %}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><button class="btn btn-primary px-4" type="submit">Calcular</button></div>
+        </form>
+        {% else %}
+        <p class="small text-muted mb-0">La tabla de trabajo no tiene columnas numéricas.</p>
+        {% endif %}
+    </div>
+</div>
+<!-- fin {{ ident }} -->

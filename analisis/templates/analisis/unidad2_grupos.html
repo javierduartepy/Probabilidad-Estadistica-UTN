@@ -1,0 +1,14 @@
+{% extends 'analisis/base.html' %}
+{% block content %}
+{% include 'analisis/includes/descriptiva_encabezado.html' with titulo='Grupo' %}
+{% if columnas %}
+<!-- Resultados: cada acción se resuelve en el lugar, sin recargar ni mover la página -->
+<div id="zonaDescriptiva">
+{% include 'analisis/includes/descriptiva_grupos.html' %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% include 'analisis/includes/descriptiva_script.html' %}
+{% endblock %}
