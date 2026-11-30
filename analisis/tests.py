@@ -1662,3 +1662,59 @@ class Modulo1VistaTests(TestCase):
         self.assertIn('<th>sucursal</th>', tabla)
         modal = html[html.index('id="modalArmarTabla"'):]
         self.assertIn('value="monto de la venta"', modal)
+
+
+class PanelPrincipalTests(TestCase):
+    """Panel principal: import files, choose which one to use and see all its data."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.patch = mock.patch.object(data_loader, 'DATASETS_DIR', self.tmp)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _csv(self, nombre, filas):
+        pd.DataFrame({'id': range(1, filas + 1), 'valor': [f'v{i}' for i in range(1, filas + 1)]}).to_csv(
+            os.path.join(self.tmp, nombre), index=False)
+
+    def test_sin_archivos_muestra_importar(self):
+        html = self.client.get('/dashboard/').content.decode()
+        self.assertIn('action="/subir-dataset/"', html)
+        self.assertIn('name="archivo_csv"', html)
+        self.assertIn('Todavía no hay archivos', html)
+
+    def test_lista_archivos_y_permite_elegir(self):
+        self._csv('a.csv', 3)
+        self._csv('b.csv', 3)
+        html = self.client.get('/dashboard/').content.decode()
+        self.assertIn('action="/seleccionar-dataset/"', html)
+        self.assertIn('value="b.csv"', html)
+        self.assertIn('En uso', html)
+
+    def test_elegir_archivo_vuelve_al_panel_y_lo_muestra(self):
+        self._csv('a.csv', 3)
+        self._csv('b.csv', 3)
+        r = self.client.post('/seleccionar-dataset/', {'dataset_nombre': 'b.csv'}, HTTP_REFERER='/dashboard/')
+        self.assertRedirects(r, '/dashboard/')
+        self.assertEqual(self.client.session['dataset_activo'], 'b.csv')
+
+    def test_muestra_todos_los_datos_paginados(self):
+        self._csv('a.csv', 120)
+        html = self.client.get('/dashboard/').content.decode()
+        self.assertIn('<td>v1</td>', html)
+        self.assertIn('<td>v50</td>', html)
+        self.assertNotIn('<td>v51</td>', html)
+        self.assertIn('Mostrando 1–50 de 120 registros', html)
+        self.assertIn('página 1 de 3', html)
+        html = self.client.get('/dashboard/?pagina=3').content.decode()
+        self.assertIn('<td>v120</td>', html)
+        self.assertNotIn('<td>v100</td>', html)
+        self.assertIn('Mostrando 101–120 de 120 registros', html)
+
+    def test_pagina_invalida_vuelve_a_la_primera(self):
+        self._csv('a.csv', 60)
+        html = self.client.get('/dashboard/?pagina=xx').content.decode()
+        self.assertIn('Mostrando 1–50 de 60 registros', html)

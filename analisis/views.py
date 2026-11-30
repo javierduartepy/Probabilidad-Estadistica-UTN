@@ -59,11 +59,29 @@ def _contexto_base(request):
         'tiene_datos': df is not None and len(df) > 0,
     }
 
+FILAS_POR_PAGINA_PANEL = 50
+
 def dashboard(request):
+    """Panel principal: import files, choose which one to use and browse all its rows, paginated."""
     df, ctx = _contexto_base(request)
     if df is not None:
         ctx['filas'], ctx['columnas'] = df.shape
-        ctx['preview'] = df.head(10).to_html(classes='table table-sm table-striped table-hover', index=False)
+        total = len(df)
+        paginas = max(1, -(-total // FILAS_POR_PAGINA_PANEL))
+        try:
+            pagina = min(max(int(request.GET.get('pagina', 1)), 1), paginas)
+        except ValueError:
+            pagina = 1
+        desde = (pagina - 1) * FILAS_POR_PAGINA_PANEL
+        vista = df.iloc[desde:desde + FILAS_POR_PAGINA_PANEL]
+        ctx['encabezados'] = [str(c) for c in df.columns]
+        ctx['filas_tabla'] = vista.astype(object).where(vista.notna(), '').values.tolist()
+        ctx['pagina_info'] = {'total': total, 'desde': desde + 1 if total else 0, 'hasta': desde + len(vista),
+                              'pagina': pagina, 'paginas': paginas, 'numeros': _numeros_pagina(pagina, paginas)}
+    elif ctx['datasets_disponibles']:
+        activo, _ = dataset_activo(request)
+        _df, meta = leer_archivo_con_meta(activo)
+        ctx['error_lectura'] = meta.get('error') or f'No se pudo leer "{activo}".'
     return render(request, 'analisis/dashboard.html', ctx)
 
 def vista_modulo1(request):
